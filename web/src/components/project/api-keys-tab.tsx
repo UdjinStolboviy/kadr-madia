@@ -48,6 +48,8 @@ const SCOPE_INFO: Record<ApiKeyScope, MessageKey> = {
   "urls:sign": "apikeys.scope.urlsSign",
   "namespaces:admin": "apikeys.scope.namespacesAdmin",
   "imports:write": "apikeys.scope.importsWrite",
+  "transforms:read": "apikeys.scope.transformsRead",
+  "transforms:write": "apikeys.scope.transformsWrite",
 };
 
 const DEFAULT_SCOPES: ApiKeyScope[] = ["uploads:write", "assets:read", "urls:sign"];

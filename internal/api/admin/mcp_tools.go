@@ -246,7 +246,7 @@ func toolSpecs() []toolSpec {
 		// ── assets & moderation ──
 		{name: "kadr_list_assets", title: "List assets", kind: kindRead, method: "GET", path: "/projects/{project_id}/assets",
 			query: []string{"namespace", "kind", "status", "cursor", "limit"},
-			input: props{"project_id": argProject, "namespace": pStr("Filter by namespace (end user / org)."), "kind": pEnum("Filter by kind.", "image", "video", "file"),
+			input: props{"project_id": argProject, "namespace": pStr("Filter by namespace (end user / org)."), "kind": pEnum("Filter by kind.", "image", "video", "file", "audio"),
 				"status": pEnum("Filter by status.", "processing", "ready", "failed"), "cursor": pStr("next_cursor of the previous page."), "limit": pInt("Page size (≤ 100).")},
 			required: []string{"project_id"}, desc: "List a project's assets, newest first."},
 		{name: "kadr_get_asset", title: "Get asset", kind: kindRead, method: "GET", path: "/projects/{project_id}/assets/{asset_id}",
@@ -259,7 +259,7 @@ func toolSpecs() []toolSpec {
 		{name: "kadr_moderation_queue", title: "Moderation queue", kind: kindRead, method: "GET", path: "/projects/{project_id}/moderation",
 			query: []string{"status", "kind", "cursor", "limit"},
 			input: props{"project_id": argProject, "status": pEnum("Default unreviewed.", "unreviewed", "approved", "flagged", "rejected", "all"),
-				"kind": pEnum("Filter by kind.", "image", "video", "file"), "cursor": pStr("next_cursor of the previous page."), "limit": pInt("Page size (≤ 100).")},
+				"kind": pEnum("Filter by kind.", "image", "video", "file", "audio"), "cursor": pStr("next_cursor of the previous page."), "limit": pInt("Page size (≤ 100).")},
 			required: []string{"project_id"}, desc: "List ready assets with their moderation status (default: not yet reviewed)."},
 		{name: "kadr_set_moderation", title: "Moderate asset", kind: kindWrite, method: "PUT", path: "/projects/{project_id}/assets/{asset_id}/moderation",
 			body: []string{"status", "labels", "note"},
@@ -306,7 +306,7 @@ func toolSpecs() []toolSpec {
 			input: props{"project_id": argProject}, required: []string{"project_id"}, desc: "List a project's API keys (prefix, scopes, last use; never secrets)."},
 		{name: "kadr_create_api_key", title: "Create API key", kind: kindDestructive, method: "POST", path: "/projects/{project_id}/api-keys",
 			body: []string{"name", "scopes", "namespaces", "expires_at"},
-			input: props{"project_id": argProject, "name": pStr("Key name."), "scopes": pStrList("Scopes: uploads:write, assets:read, assets:write, assets:delete, urls:sign, namespaces:admin, imports:write."),
+			input: props{"project_id": argProject, "name": pStr("Key name."), "scopes": pStrList("Scopes: uploads:write, assets:read, assets:write, assets:delete, urls:sign, namespaces:admin, imports:write, transforms:read, transforms:write."),
 				"namespaces": pStrList("Optional namespace allowlist (max 100; empty = all namespaces)."),
 				"expires_at": pStr("RFC 3339 expiry (optional).")},
 			required: []string{"project_id", "name", "scopes"}, desc: "Issue a project API key; the secret is returned once (sensitive: keys:issue)."},
@@ -341,7 +341,7 @@ func toolSpecs() []toolSpec {
 
 		// ── operations ──
 		{name: "kadr_list_jobs", title: "List jobs", kind: kindRead, method: "GET", path: "/jobs", query: []string{"status", "pool", "kind", "limit"},
-			input: props{"status": pEnum("Filter.", "queued", "running", "done", "failed", "dead", "cancelled"), "pool": pEnum("Filter.", "image", "video", "file", "maintenance"),
+			input: props{"status": pEnum("Filter.", "queued", "running", "done", "failed", "dead", "cancelled"), "pool": pEnum("Filter.", "image", "video", "file", "audio", "maintenance"),
 				"kind": pStr("Job kind filter."), "limit": pInt("Max items.")},
 			desc: "List processing jobs (instance-wide) — find failures and stuck work."},
 		{name: "kadr_retry_job", title: "Retry job", kind: kindWrite, method: "POST", path: "/jobs/{job_id}/retry",

@@ -58,6 +58,8 @@ func cmdDoctor(ctx context.Context, args []string, stdout io.Writer) (bool, erro
 		capRow("ffmpeg", caps.FFmpeg, true),
 		capRow("ffprobe", caps.FFprobe, true),
 		capRow("rclone", caps.Rclone, false),
+		capRow("yt-dlp", caps.YtDlp, false),
+		capRow("audio_encoders", caps.AudioEnc, false),
 		capRow("ghostscript", caps.Ghostscript, false),
 		capRow("qpdf", caps.QPDF, false),
 		capRow("pdftotext", caps.PDFToText, false),

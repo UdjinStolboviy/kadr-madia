@@ -20,6 +20,7 @@ type BillingRates struct {
 	PerGBStoredMonth  float64 `json:"per_gb_stored_month"` // average stored GB over the month
 	PerGBIngested     float64 `json:"per_gb_ingested"`     // original bytes uploaded
 	PerVideoMinute    float64 `json:"per_video_minute"`    // processed video minutes
+	PerAudioMinute    float64 `json:"per_audio_minute"`    // processed audio minutes
 	Per1000Uploads    float64 `json:"per_1000_uploads"`
 	MinimumMonthlyFee float64 `json:"minimum_monthly_fee"`
 }
@@ -54,7 +55,7 @@ func (s *Server) handlePutBillingRates(w http.ResponseWriter, r *http.Request) {
 		errs["currency"] = "ISO 4217 code, e.g. USD"
 	}
 	for k, v := range map[string]float64{"per_gb_stored_month": in.PerGBStoredMonth, "per_gb_ingested": in.PerGBIngested,
-		"per_video_minute": in.PerVideoMinute, "per_1000_uploads": in.Per1000Uploads, "minimum_monthly_fee": in.MinimumMonthlyFee} {
+		"per_video_minute": in.PerVideoMinute, "per_audio_minute": in.PerAudioMinute, "per_1000_uploads": in.Per1000Uploads, "minimum_monthly_fee": in.MinimumMonthlyFee} {
 		if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) || v > 1e6 {
 			errs[k] = "must be between 0 and 1,000,000"
 		}
@@ -115,13 +116,14 @@ func (s *Server) buildBilling(r *http.Request, p *db.Project, month time.Time) (
 	rep := &billingReport{Project: p.ID, Month: from.Format("2006-01"), Currency: rates.Currency, Days: []usageDayDTO{}}
 	for _, x := range rows {
 		d := usageDayDTO{Day: x.Day, Uploads: x.Uploads, AssetsReady: x.AssetsReady, AssetsFailed: x.AssetsFailed, BytesIn: x.BytesIn,
-			BytesStored: x.BytesStored, VideoSec: x.VideoSec, CPUMillis: x.CPUMillis, DedupHits: x.DedupHits}
+			BytesStored: x.BytesStored, VideoSec: x.VideoSec, AudioSec: x.AudioSec, CPUMillis: x.CPUMillis, DedupHits: x.DedupHits}
 		rep.Days = append(rep.Days, d)
 		rep.Usage.Uploads += d.Uploads
 		rep.Usage.AssetsReady += d.AssetsReady
 		rep.Usage.BytesIn += d.BytesIn
 		rep.Usage.BytesStored += d.BytesStored
 		rep.Usage.VideoSec += d.VideoSec
+		rep.Usage.AudioSec += d.AudioSec
 	}
 	const gb = 1 << 30
 	storedGB := float64(p.UsedBytes) / gb // current footprint, billed for the month
@@ -132,6 +134,7 @@ func (s *Server) buildBilling(r *http.Request, p *db.Project, month time.Time) (
 	add("Storage", "GB-month", storedGB, rates.PerGBStoredMonth)
 	add("Ingested originals", "GB", float64(rep.Usage.BytesIn)/gb, rates.PerGBIngested)
 	add("Video processing", "minute", float64(rep.Usage.VideoSec)/60, rates.PerVideoMinute)
+	add("Audio processing", "minute", float64(rep.Usage.AudioSec)/60, rates.PerAudioMinute)
 	add("Uploads", "1000 uploads", float64(rep.Usage.Uploads)/1000, rates.Per1000Uploads)
 	rep.Subtotal = round2(rep.Subtotal)
 	rep.Total = math.Max(rep.Subtotal, rates.MinimumMonthlyFee)
@@ -166,10 +169,10 @@ func (s *Server) handleBilling(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="usage-%s-%s.csv"`, p.Slug, rep.Month))
 	cw := csv.NewWriter(w)
-	_ = cw.Write([]string{"day", "uploads", "assets_ready", "assets_failed", "bytes_in", "bytes_stored", "video_sec", "cpu_ms", "dedup_hits"})
+	_ = cw.Write([]string{"day", "uploads", "assets_ready", "assets_failed", "bytes_in", "bytes_stored", "video_sec", "audio_sec", "cpu_ms", "dedup_hits"})
 	for _, d := range rep.Days {
 		_ = cw.Write([]string{d.Day, i64(d.Uploads), i64(d.AssetsReady), i64(d.AssetsFailed), i64(d.BytesIn), i64(d.BytesStored),
-			i64(d.VideoSec), i64(d.CPUMillis), i64(d.DedupHits)})
+			i64(d.VideoSec), i64(d.AudioSec), i64(d.CPUMillis), i64(d.DedupHits)})
 	}
 	cw.Flush()
 }

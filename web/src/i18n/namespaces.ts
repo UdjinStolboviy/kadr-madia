@@ -20,6 +20,8 @@ import * as signing from "./messages/signing";
 import * as webhooks from "./messages/webhooks";
 import * as agents from "./messages/agents";
 import * as moderation from "./messages/moderation";
+import * as platform from "./messages/platform";
+import * as audio from "./messages/audio";
 
 /** Per-feature message modules; keys in each must start with "<name>.". */
 export const namespaces = {
@@ -45,4 +47,6 @@ export const namespaces = {
   webhooks: { en: webhooks.en, uk: webhooks.uk, es: webhooks.es },
   agents: { en: agents.en, uk: agents.uk, es: agents.es },
   moderation: { en: moderation.en, uk: moderation.uk, es: moderation.es },
+  platform: { en: platform.en, uk: platform.uk, es: platform.es },
+  audio: { en: audio.en, uk: audio.uk, es: audio.es },
 };

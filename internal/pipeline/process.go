@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 
 	"github.com/UdjinStolboviy/kadr-madia/internal/db"
+	"github.com/UdjinStolboviy/kadr-madia/internal/engine/audio"
 	"github.com/UdjinStolboviy/kadr-madia/internal/engine/file"
 	"github.com/UdjinStolboviy/kadr-madia/internal/engine/image"
 	"github.com/UdjinStolboviy/kadr-madia/internal/engine/video"
@@ -35,6 +36,7 @@ type processCtx struct {
 	params  preset.ImageParams
 	vparams preset.VideoParams
 	fparams preset.FileParams
+	aparams preset.AudioParams
 	tgt     *target
 	workDir string
 }
@@ -84,6 +86,8 @@ func (s *Service) runProcessImage(ctx context.Context, j *queue.Job) error {
 		err = json.Unmarshal(pv.Params, &pc.vparams)
 	case "file":
 		err = json.Unmarshal(pv.Params, &pc.fparams)
+	case "audio":
+		err = json.Unmarshal(pv.Params, &pc.aparams)
 	default:
 		pc.kind = "image"
 		err = json.Unmarshal(pv.Params, &pc.params)
@@ -130,6 +134,8 @@ func (s *Service) runProcessImage(ctx context.Context, j *queue.Job) error {
 		out, err = s.produceVideo(ctx, pc, srcPath, outDir)
 	case "file":
 		out, err = s.produceFile(ctx, pc, srcPath, outDir)
+	case "audio":
+		out, err = s.produceAudio(ctx, pc, srcPath, outDir)
 	default:
 		out, err = s.produceImage(ctx, pc, srcPath, outDir)
 	}
@@ -152,6 +158,7 @@ func (s *Service) runProcessImage(ctx context.Context, j *queue.Job) error {
 	if out.dominantColor != "" {
 		blob.DominantColor = &out.dominantColor
 	}
+	blob.AudioJSON = out.audioJSON
 	bucket := pc.tgt.bucket(u.Visibility)
 	cacheControl := CacheControlPrivate
 	if u.Visibility == "public" {
@@ -224,7 +231,8 @@ func (s *Service) runProcessImage(ctx context.Context, j *queue.Job) error {
 			return errAssetSettled
 		}
 		if err := s.settleReady(ctx, tx, pc, blob.TotalBytes, db.UsageDelta{
-			AssetsReady: 1, BytesIn: size, BytesStored: blob.TotalBytes, CPUMillis: out.cpuMillis, VideoSec: out.durationMs / 1000,
+			AssetsReady: 1, BytesIn: size, BytesStored: blob.TotalBytes, CPUMillis: out.cpuMillis, VideoSec: videoSecOf(pc.kind, out.durationMs),
+			AudioSec: audioSecOf(pc.kind, out.durationMs),
 		}); err != nil {
 			return err
 		}
@@ -404,6 +412,12 @@ func classifyEngineError(err error) error {
 			return &jobError{code: fe.Code, detail: fe.Detail, err: err}
 		}
 		return permanent(fe.Code, fe.Detail, err)
+	}
+	if ae, ok := audio.AsError(err); ok {
+		if ae.Retryable {
+			return &jobError{code: ae.Code, detail: ae.Detail, err: err}
+		}
+		return permanent(ae.Code, ae.Detail, err)
 	}
 	if ve, ok := video.AsError(err); ok {
 		if ve.Retryable {

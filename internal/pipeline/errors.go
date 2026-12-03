@@ -25,11 +25,11 @@ func validationErr(fields map[string]string) *Error {
 
 // Error codes returned by the /v1 API (docs/API.md).
 const (
-	CodeQuotaExceeded    = "quota_exceeded"
-	CodeUnsupportedMedia = "unsupported_media"
-	CodeTooLarge         = "too_large"
-	CodePresetNotFound   = "preset_not_found"
-	CodeNotFound         = "not_found"
+	CodeQuotaExceeded      = "quota_exceeded"
+	CodeUnsupportedMedia   = "unsupported_media"
+	CodeTooLarge           = "too_large"
+	CodePresetNotFound     = "preset_not_found"
+	CodeNotFound           = "not_found"
 	CodeUploadIncomplete   = "upload_incomplete"
 	CodeUploadExpired      = "upload_expired"
 	CodeUploadAborted      = "upload_aborted"

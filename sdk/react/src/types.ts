@@ -15,6 +15,11 @@ export interface KadrRendition {
   key?: string | undefined;
   /** Video: the encoder that produced it (libx264, h264_vaapi, libsvtav1). */
   encoder?: string | null | undefined;
+  /** Audio: opus, aac, flac, mp3 or vorbis. */
+  codec?: string | null | undefined;
+  /** Audio: bits per second. */
+  bitrate?: number | null | undefined;
+  channels?: number | null | undefined;
 }
 
 export interface KadrPlaceholder {

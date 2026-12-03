@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/UdjinStolboviy/kadr-madia/internal/db"
+	"github.com/UdjinStolboviy/kadr-madia/internal/engine/audio"
 )
 
 // JSON shapes of docs/API.md and api/openapi.yaml. Times are RFC 3339 (UTC).
@@ -29,6 +30,7 @@ type AssetView struct {
 	Poster        *RenditionView   `json:"poster"`
 	Metadata      json.RawMessage  `json:"metadata"`
 	SavingsRatio  *float64         `json:"savings_ratio"`
+	Audio         *AudioView       `json:"audio,omitempty"`
 	Error         *AssetError      `json:"error,omitempty"`
 	CreatedAt     string           `json:"created_at"`
 	ReadyAt       *string          `json:"ready_at"`
@@ -55,6 +57,24 @@ type RenditionView struct {
 	Key    string `json:"key,omitempty"`
 	// Encoder is the video encoder that produced the rendition (h264_vaapi | libx264 | libsvtav1).
 	Encoder string `json:"encoder,omitempty"`
+	// Audio renditions: codec (opus | aac | flac | mp3 | vorbis), average bitrate in bits/s, channels and sample rate.
+	Codec      string `json:"codec,omitempty"`
+	Bitrate    int64  `json:"bitrate,omitempty"`
+	Channels   int    `json:"channels,omitempty"`
+	SampleRate int    `json:"sample_rate,omitempty"`
+}
+
+// AudioView is the "audio" object of audio assets: facts about the source,
+// the loudness measurement, the decision taken by the size rules, whitelisted
+// tags and a small waveform preview.
+type AudioView struct {
+	Source          audio.SourceFacts `json:"source"`
+	Loudness        *audio.Loudness   `json:"loudness"`
+	NearMono        bool              `json:"near_mono"`
+	Decision        string            `json:"decision"`
+	Tags            map[string]string `json:"tags,omitempty"`
+	Chapters        []audio.Chapter   `json:"chapters,omitempty"`
+	WaveformPreview []int             `json:"waveform_preview,omitempty"`
 }
 
 // PlaceholderView carries the base64 ThumbHash and the dominant color.
@@ -145,10 +165,27 @@ func (s *Service) assetView(ctx context.Context, store *db.Store, a *db.Asset) (
 			return nil, err
 		}
 	}
+	var an *audio.Analysis
+	if len(b.AudioJSON) > 0 {
+		an = &audio.Analysis{}
+		if err := json.Unmarshal(b.AudioJSON, an); err != nil {
+			an = nil // a damaged analysis never hides the renditions
+		} else {
+			v.Audio = &AudioView{Source: an.Source, Loudness: an.Loudness, NearMono: an.NearMono, Decision: an.Decision,
+				Tags: an.Tags, Chapters: an.Chapters, WaveformPreview: an.WaveformPreview}
+		}
+	}
 	for _, r := range rs {
 		rv := RenditionView{Name: r.Name, Format: r.Format, Bytes: r.Bytes, Width: r.Width, Height: r.Height}
 		if r.Encoder != nil {
 			rv.Encoder = *r.Encoder
+		}
+		if an != nil {
+			for _, o := range an.Outputs {
+				if o.Name == r.Name && o.Format == r.Format {
+					rv.Codec, rv.Bitrate, rv.Channels, rv.SampleRate = o.Codec, o.Bitrate, o.Channels, o.SampleRate
+				}
+			}
 		}
 		if tgt != nil {
 			rv.URL = tgt.publicURL(r.StorageKey)
@@ -207,9 +244,11 @@ type UsageView struct {
 	ReservedBytes      int64  `json:"reserved_bytes"`
 	AssetCount         int64  `json:"asset_count"`
 	VideoSecMonth      int64  `json:"video_sec_month"`
+	AudioSecMonth      int64  `json:"audio_sec_month"`
 	QuotaBytes         *int64 `json:"quota_bytes"`
 	QuotaAssets        *int64 `json:"quota_assets"`
 	QuotaVideoSecMonth *int64 `json:"quota_video_sec_month"`
+	QuotaAudioSecMonth *int64 `json:"quota_audio_sec_month"`
 }
 
 // UploadTicket is the 201 body of POST /v1/uploads.

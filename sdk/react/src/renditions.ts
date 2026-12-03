@@ -126,3 +126,58 @@ export function planVideo(asset: KadrAssetLike, resolve: ResolveUrl = defaultRes
   const height = first?.height ?? asset.poster?.height ?? asset.original?.height ?? undefined;
   return { sources, poster, width: width ?? undefined, height: height ?? undefined };
 }
+
+/**
+ * The `<source type>` of an audio rendition. The codec is part of the type so a
+ * browser that cannot decode it (Opus in WebM on older Safari) skips to the next source.
+ */
+export function audioType(r: KadrRendition): string {
+  const f = r.format.toLowerCase();
+  const codec = r.codec?.toLowerCase();
+  switch (f) {
+    case "webm":
+      return `audio/webm; codecs="${codec === "vorbis" ? "vorbis" : "opus"}"`;
+    case "ogg":
+    case "opus":
+      return `audio/ogg; codecs="${codec === "vorbis" ? "vorbis" : "opus"}"`;
+    case "m4a":
+    case "mp4":
+    case "aac":
+      return 'audio/mp4; codecs="mp4a.40.2"';
+    case "flac":
+      return "audio/flac";
+    case "mp3":
+      return "audio/mpeg";
+    default:
+      return f.includes("/") ? f : `audio/${f}`;
+  }
+}
+
+export interface AudioPlan {
+  sources: { src: string; type: string }[];
+  /** URL of the cover image (smallest modern format), when the asset has one. */
+  cover: string | undefined;
+}
+
+const AUDIO_FORMATS = new Set(["webm", "ogg", "opus", "m4a", "mp4", "aac", "flac", "mp3"]);
+// Smallest first: Opus, then AAC, then lossless, then MP3 as the universal fallback.
+const AUDIO_ORDER = ["opus", "aac", "flac", "vorbis", "mp3"];
+
+/** Builds `<audio>` sources: Opus first, universal fallbacks after, waveform and cover files excluded. */
+export function planAudio(asset: KadrAssetLike, resolve: ResolveUrl = defaultResolve): AudioPlan {
+  const main = asset.renditions.filter((r) => AUDIO_FORMATS.has(r.format.toLowerCase()) && r.name !== "cover" && r.name !== "waveform");
+  const rankOf = (r: KadrRendition) => {
+    const c = (r.codec ?? (r.format.toLowerCase() === "mp3" ? "mp3" : r.format.toLowerCase() === "flac" ? "flac" : "opus")).toLowerCase();
+    const i = AUDIO_ORDER.indexOf(c);
+    return i === -1 ? AUDIO_ORDER.length : i;
+  };
+  const ordered = [...main].sort((a, b) => rankOf(a) - rankOf(b) || (a.bytes ?? 0) - (b.bytes ?? 0));
+  const sources: { src: string; type: string }[] = [];
+  for (const r of ordered) {
+    const src = resolve(r);
+    if (src) sources.push({ src, type: audioType(r) });
+  }
+  const covers = asset.renditions.filter((r) => r.name === "cover");
+  const cover = [...covers].sort((a, b) => (a.bytes ?? 0) - (b.bytes ?? 0))[0];
+  return { sources, cover: cover ? resolve(cover) : undefined };
+}

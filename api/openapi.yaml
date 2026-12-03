@@ -34,6 +34,7 @@ tags:
   - name: uploads
   - name: assets
   - name: presets
+  - name: transforms
   - name: namespaces
   - name: system
 
@@ -518,8 +519,20 @@ paths:
                 mode: { $ref: "#/components/schemas/CompressionMode" }
                 namespace: { $ref: "#/components/schemas/Namespace" }
                 visibility: { $ref: "#/components/schemas/Visibility" }
+                kind: { $ref: "#/components/schemas/Kind", description: "With `mode`: choose the preset family when the URL does not reveal it." }
                 filename: { type: string }
                 metadata: { type: object, additionalProperties: true }
+                platform:
+                  type: boolean
+                  description: |
+                    Download the page with yt-dlp (YouTube, TikTok, Instagram, Vimeo,
+                    SoundCloud, …). Needs the project opt-in (an owner enables it in the
+                    admin console) and the `imports:platform` scope. Errors:
+                    `platform_disabled` (403), `platform_not_installed` (409),
+                    `platform_unsupported_site` (422), `platform_rate_limited` and
+                    `platform_daily_limit` (429); job failures `platform_live`,
+                    `platform_playlist`, `platform_unavailable`, `platform_drm`,
+                    `too_long`, `platform_failed`.
       responses:
         "202":
           description: Accepted.
@@ -572,6 +585,148 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /v1/transforms:
+    post:
+      tags: [transforms]
+      operationId: createTransform
+      summary: Fetch a URL, process it and hand the result out temporarily
+      description: |
+        Streams the URL to a temporary file (size-limited, SSRF-safe), runs the
+        preset and stores the result under `transient/` in the private bucket.
+        Nothing becomes an asset; no quota is used. Read the files through
+        `GET /v1/transforms/{id}/content` (presigned URLs straight to the object
+        store). The result is deleted at `expires_at` (default 1 hour after it is ready).
+        Returns `200` with `cached: true` when a ready transform of the same URL
+        and preset version exists, otherwise `202`.
+
+        Scope: `transforms:write` (plus `imports:platform` for `platform: true`).
+        Limits: 8 unfinished transforms and 2 GiB of results per project (`429 transform_limit`).
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url, namespace]
+              properties:
+                url: { type: string, format: uri }
+                preset: { type: string }
+                mode: { $ref: "#/components/schemas/CompressionMode" }
+                kind: { $ref: "#/components/schemas/Kind" }
+                namespace: { $ref: "#/components/schemas/Namespace" }
+                ttl: { type: integer, minimum: 60, maximum: 86400, description: "Seconds the result stays available once ready. Default 3600." }
+                keep: { type: boolean, description: "Keep for the 7 day keep window instead of `ttl`." }
+                no_cache: { type: boolean }
+                platform: { type: boolean, description: "Download the page with yt-dlp (see /v1/imports/url)." }
+                metadata: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: Served from the result cache.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Transform" }
+        "202":
+          description: Accepted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Transform" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/PresetNotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { description: Too many transforms (`transform_limit`), or the platform is rate limiting. }
+    get:
+      tags: [transforms]
+      operationId: listTransforms
+      summary: List transforms (newest first)
+      description: "Scope: `transforms:read`."
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [queued, processing, ready, failed, expired] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Transform" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/transforms/{transform_id}:
+    parameters:
+      - { name: transform_id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [transforms]
+      operationId: getTransform
+      summary: Get a transform
+      description: "Scope: `transforms:read`."
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Transform" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [transforms]
+      operationId: deleteTransform
+      summary: Delete the result files now
+      description: "Scope: `transforms:write`."
+      responses:
+        "204": { description: Deleted. }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/transforms/{transform_id}/content:
+    parameters:
+      - { name: transform_id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [transforms]
+      operationId: getTransformContent
+      summary: Presigned URLs of the result files
+      description: |
+        The bytes never pass through Kadr: each file has a presigned GET URL to the
+        object store. `ttl` is the URL lifetime (60–3600 s, never beyond the
+        transform's expiry). `409 transform_not_ready` while processing; `410
+        transform_expired` afterwards. Scope: `transforms:read`.
+      parameters:
+        - { name: ttl, in: query, schema: { type: integer, minimum: 60, maximum: 3600, default: 900 } }
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Transform" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: Not ready yet (`transform_not_ready`). }
+        "410": { description: Expired (`transform_expired`). }
+
+  /v1/transforms/{transform_id}/keep:
+    parameters:
+      - { name: transform_id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [transforms]
+      operationId: keepTransform
+      summary: Extend the transform to the keep window (7 days)
+      description: "Scope: `transforms:write`."
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Transform" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { description: Expired (`transform_expired`). }
 
   /v1/presets:
     get:
@@ -750,6 +905,28 @@ webhooks:
           application/json:
             schema: { $ref: "#/components/schemas/QuotaExceededEvent" }
       responses: *webhookResponses
+  transform.ready:
+    post:
+      summary: A transient transform finished; fetch the files with GET /v1/transforms/{id}/content
+      operationId: onTransformReady
+      parameters: *webhookHeaders
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TransformReadyEvent" }
+      responses: *webhookResponses
+  transform.failed:
+    post:
+      summary: A transient transform failed
+      operationId: onTransformFailed
+      parameters: *webhookHeaders
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TransformFailedEvent" }
+      responses: *webhookResponses
   webhook.test:
     post:
       summary: Test delivery triggered from the admin console
@@ -901,7 +1078,7 @@ components:
 
     Scope:
       type: string
-      enum: ["uploads:write", "assets:read", "assets:write", "assets:delete", "urls:sign", "namespaces:admin", "imports:write"]
+      enum: ["uploads:write", "assets:read", "assets:write", "assets:delete", "urls:sign", "namespaces:admin", "imports:write", "imports:platform", "transforms:read", "transforms:write"]
     Namespace:
       type: string
       description: Opaque id chosen by the product (organization, household, user …).
@@ -912,8 +1089,8 @@ components:
       enum: [public, private]
     Kind:
       type: string
-      enum: [image, video, file]
-      description: "`file` = document (PDF, DOCX, XLSX, PPTX, ODT, ODS, ODP, RTF, TXT, CSV)."
+      enum: [image, video, file, audio]
+      description: "`file` = document (PDF, DOCX, XLSX, PPTX, ODT, ODS, ODP, RTF, TXT, CSV). `audio` = music, voice and podcasts (Opus/WebM first, FLAC for lossless sources; docs/adr/0019-audio-opus-first.md)."
     Metadata:
       type: object
       description: Free-form JSON object stored with the asset (≤ 16 KB).
@@ -1085,10 +1262,98 @@ components:
           type: [number, "null"]
           description: 1 − (sum of rendition bytes / original bytes), rounded to 3 decimals.
           examples: [0.991]
+        audio:
+          description: Audio assets only.
+          $ref: "#/components/schemas/AudioInfo"
+        source:
+          description: Where the asset came from (`url`, `platform` or `cloud`). Platform imports carry the page facts.
+          $ref: "#/components/schemas/Source"
         error:
           $ref: "#/components/schemas/AssetError"
         created_at: { type: string, format: date-time }
         ready_at: { type: [string, "null"], format: date-time }
+
+    AudioInfo:
+      type: object
+      description: Analysis document of an audio asset.
+      properties:
+        source: { type: object, additionalProperties: true, description: "Source facts: codec, container, bitrate, channels, sample rate, duration." }
+        loudness:
+          type: [object, "null"]
+          additionalProperties: true
+          description: EBU R128 measurement (integrated LUFS, true peak, loudness range).
+        near_mono: { type: boolean }
+        decision:
+          type: string
+          description: What the encoder did.
+          enum: [encoded, passthrough, kept_source, fallback]
+        tags:
+          type: object
+          additionalProperties: { type: string }
+          description: Whitelisted tags only (title, artist, album, album_artist, track, disc, year, genre, composer).
+        chapters: { type: array, items: { type: object, additionalProperties: true } }
+        waveform_preview:
+          type: array
+          description: 64 peak values (0–100) for a placeholder waveform.
+          items: { type: integer }
+
+    Source:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [url, platform, cloud] }
+        url: { type: string }
+        platform:
+          type: object
+          required: [site, url]
+          properties:
+            site: { type: string, examples: [youtube] }
+            id: { type: string }
+            title: { type: string }
+            uploader: { type: string }
+            duration_sec: { type: number }
+            url: { type: string }
+
+    Transform:
+      type: object
+      description: |
+        A transient transform (docs/adr/0020-transient-transforms.md): fetch,
+        process, hand out, delete. Not an asset; the files live under `transient/`
+        in the private bucket until `expires_at`.
+      required: [id, status, kind, namespace, keep, created_at, expires_at]
+      properties:
+        id: { type: string, examples: [trf_01jd8x3k2m4n5p6q7r8s9t0v1w] }
+        status: { type: string, enum: [queued, processing, ready, failed, expired] }
+        kind: { $ref: "#/components/schemas/Kind" }
+        namespace: { $ref: "#/components/schemas/Namespace" }
+        cached: { type: boolean, description: "True when an existing ready transform of the same URL and preset version was returned." }
+        keep: { type: boolean }
+        source_bytes: { type: integer }
+        result_bytes: { type: integer }
+        duration_ms: { type: integer }
+        files:
+          type: array
+          items:
+            type: object
+            required: [name, format, bytes, content_type]
+            properties:
+              name: { type: string }
+              format: { type: string }
+              bytes: { type: integer }
+              content_type: { type: string }
+              url: { type: string, format: uri, description: "Presigned object-store URL (content endpoint only)." }
+              url_expires_at: { type: string, format: date-time }
+        analysis: { $ref: "#/components/schemas/AudioInfo" }
+        metadata: { type: object, additionalProperties: true }
+        source: { $ref: "#/components/schemas/Source" }
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            detail: { type: string }
+        created_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
 
     Original:
       type: object
@@ -1122,6 +1387,10 @@ components:
         key:
           type: string
           examples: [acme/image/2026/11/blb_01jd8x3k2m4n5p6q7r8s9t0v1w/main-800x600.avif]
+        codec: { type: string, description: "Audio renditions: opus, aac, flac, mp3 or vorbis.", examples: [opus] }
+        bitrate: { type: integer, description: "Audio renditions: bits per second." }
+        channels: { type: integer, description: Audio renditions. }
+        sample_rate: { type: integer, description: Audio renditions. }
         encoder:
           type: string
           description: "Video renditions: the encoder that produced the file. `libx264` on a VAAPI host means the hardware encode fell back to software; `libsvtav1` means the video is AV1."
@@ -1146,7 +1415,7 @@ components:
         code:
           type: string
           description: Present when `status` is `failed`.
-          enum: [unsupported_media, too_large, too_many_pixels, corrupt, timeout, engine_failure, source_missing, checksum_mismatch, internal]
+          enum: [unsupported_media, too_large, too_many_pixels, corrupt, timeout, engine_failure, source_missing, checksum_mismatch, internal, too_long, import_blocked, import_failed, platform_disabled, platform_unsupported_site, platform_live, platform_playlist, platform_unavailable, platform_drm, platform_rate_limited, platform_daily_limit, platform_failed]
         detail: { type: string }
 
     Preset:
@@ -1303,6 +1572,39 @@ components:
         type: { type: string, const: quota.exceeded }
         timestamp: { type: string, format: date-time }
         data: { $ref: "#/components/schemas/QuotaEventData" }
+    TransformReadyEvent:
+      type: object
+      required: [type, timestamp, data]
+      properties:
+        type: { type: string, const: transform.ready }
+        timestamp: { type: string, format: date-time }
+        data:
+          type: object
+          required: [transform_id, namespace, kind, result_bytes, expires_at]
+          properties:
+            transform_id: { type: string }
+            namespace: { $ref: "#/components/schemas/Namespace" }
+            kind: { $ref: "#/components/schemas/Kind" }
+            result_bytes: { type: integer }
+            expires_at: { type: string, format: date-time }
+    TransformFailedEvent:
+      type: object
+      required: [type, timestamp, data]
+      properties:
+        type: { type: string, const: transform.failed }
+        timestamp: { type: string, format: date-time }
+        data:
+          type: object
+          required: [transform_id, namespace, error]
+          properties:
+            transform_id: { type: string }
+            namespace: { $ref: "#/components/schemas/Namespace" }
+            error:
+              type: object
+              required: [code, detail]
+              properties:
+                code: { type: string }
+                detail: { type: string }
     WebhookTestEvent:
       type: object
       description: Sent only by the admin console's "Send test" action, regardless of the endpoint's event filter.

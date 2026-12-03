@@ -152,12 +152,16 @@ func (m *Monitor) Check(ctx context.Context) {
 	if n, err := m.store.CountJobs(ctx, queue.PoolVideo, db.JobQueued); err == nil && n > m.th.VideoQueue {
 		firing["video_queue"] = fmt.Sprintf("video queue has %d waiting jobs (limit %d)", n, m.th.VideoQueue)
 	}
-	for _, pool := range []string{queue.PoolImage, queue.PoolVideo} {
+	for _, pool := range []string{queue.PoolImage, queue.PoolVideo, queue.PoolAudio, queue.PoolPlatform} {
 		if age, err := m.store.OldestQueuedAge(ctx, pool, now); err == nil && age > m.th.OldestQueued {
 			firing["oldest_"+pool] = fmt.Sprintf("oldest %s job has waited %s", pool, age.Round(time.Second))
 		}
 		if n, err := m.store.CountFinishedJobsSince(ctx, pool, db.JobDead, now.Add(-m.th.DeadWindow)); err == nil && n >= m.th.DeadJobs {
-			firing["dead_"+pool] = fmt.Sprintf("%d %s jobs died in the last %s", n, pool, m.th.DeadWindow)
+			msg := fmt.Sprintf("%d %s jobs died in the last %s", n, pool, m.th.DeadWindow)
+			if pool == queue.PoolPlatform {
+				msg += " (yt-dlp is probably outdated: run `kadr yt-dlp update` on the host)"
+			}
+			firing["dead_"+pool] = msg
 		}
 	}
 	if m.th.DiskFree != nil {

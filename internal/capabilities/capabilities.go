@@ -30,6 +30,8 @@ type Report struct {
 	FFmpeg   Cap `json:"ffmpeg"`
 	FFprobe  Cap `json:"ffprobe"`
 	Rclone   Cap `json:"rclone"`
+	YtDlp    Cap `json:"yt_dlp"`         // platform imports (optional)
+	AudioEnc Cap `json:"audio_encoders"` // libopus, aac and flac in ffmpeg
 	VAAPI    Cap `json:"vaapi"`
 	// Ghostscript, qpdf and pdftotext are optional: they enable PDF thumbnails, optimisation and text extraction.
 	Ghostscript Cap `json:"ghostscript"`
@@ -82,6 +84,19 @@ func Probe(ctx context.Context, tmpDir string) Report {
 	}()
 	go func() {
 		defer wg.Done()
+		parse := func(out string) string { return strings.TrimSpace(firstLine(out)) } // "2026.11.30"
+		if _, err := os.Stat(YtDlpPinnedPath); err == nil {
+			r.YtDlp = versionProbe(ctx, YtDlpPinnedPath, []string{"--version"}, parse)
+		} else {
+			r.YtDlp = versionProbe(ctx, "yt-dlp", []string{"--version"}, parse)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		r.AudioEnc = audioEncodersProbe(ctx)
+	}()
+	go func() {
+		defer wg.Done()
 		r.Ghostscript = versionProbe(ctx, "gs", []string{"--version"}, func(out string) string { return strings.TrimSpace(firstLine(out)) })
 	}()
 	go func() {
@@ -115,6 +130,37 @@ func ffVersion(out string) string {
 		return f[2]
 	}
 	return ""
+}
+
+// YtDlpPinnedPath is where the operator installs the pinned yt-dlp binary.
+const YtDlpPinnedPath = "/opt/kadr/bin/yt-dlp"
+
+// audioEncodersProbe checks that ffmpeg can encode Opus, AAC and FLAC.
+func audioEncodersProbe(ctx context.Context) Cap {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		return Cap{Detail: "ffmpeg not found in PATH"}
+	}
+	out, err := run(ctx, "ffmpeg", "-hide_banner", "-encoders")
+	if err != nil {
+		return Cap{Detail: fmt.Sprintf("ffmpeg -encoders failed: %v", err)}
+	}
+	var missing []string
+	for _, enc := range []string{"libopus", "aac", "flac"} {
+		found := false
+		for _, l := range strings.Split(out, "\n") {
+			if f := strings.Fields(l); len(f) >= 2 && f[1] == enc {
+				found = true
+				break
+			}
+		}
+		if !found {
+			missing = append(missing, enc)
+		}
+	}
+	if len(missing) > 0 {
+		return Cap{Detail: "missing ffmpeg encoders: " + strings.Join(missing, ", ")}
+	}
+	return Cap{OK: true, Detail: "libopus, aac, flac"}
 }
 
 func versionProbe(ctx context.Context, bin string, args []string, parse func(string) string) Cap {
@@ -224,7 +270,7 @@ type Holder struct {
 // NewHolder returns a holder whose report says "probing" until Set is called.
 func NewHolder() *Holder {
 	pending := Cap{Detail: "probe in progress"}
-	return &Holder{report: Report{Vips: pending, VipsAVIF: pending, FFmpeg: pending, FFprobe: pending, Rclone: pending, VAAPI: pending, Ghostscript: pending, QPDF: pending, PDFToText: pending}}
+	return &Holder{report: Report{Vips: pending, VipsAVIF: pending, FFmpeg: pending, FFprobe: pending, Rclone: pending, YtDlp: pending, AudioEnc: pending, VAAPI: pending, Ghostscript: pending, QPDF: pending, PDFToText: pending}}
 }
 
 // Set stores the final report.

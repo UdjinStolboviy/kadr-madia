@@ -271,6 +271,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/transforms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List transforms (newest first)
+         * @description Scope: `transforms:read`.
+         */
+        get: operations["listTransforms"];
+        put?: never;
+        /**
+         * Fetch a URL, process it and hand the result out temporarily
+         * @description Streams the URL to a temporary file (size-limited, SSRF-safe), runs the
+         *     preset and stores the result under `transient/` in the private bucket.
+         *     Nothing becomes an asset; no quota is used. Read the files through
+         *     `GET /v1/transforms/{id}/content` (presigned URLs straight to the object
+         *     store). The result is deleted at `expires_at` (default 1 hour after it is ready).
+         *     Returns `200` with `cached: true` when a ready transform of the same URL
+         *     and preset version exists, otherwise `202`.
+         *
+         *     Scope: `transforms:write` (plus `imports:platform` for `platform: true`).
+         *     Limits: 8 unfinished transforms and 2 GiB of results per project (`429 transform_limit`).
+         */
+        post: operations["createTransform"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transforms/{transform_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transform_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a transform
+         * @description Scope: `transforms:read`.
+         */
+        get: operations["getTransform"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete the result files now
+         * @description Scope: `transforms:write`.
+         */
+        delete: operations["deleteTransform"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transforms/{transform_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transform_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Presigned URLs of the result files
+         * @description The bytes never pass through Kadr: each file has a presigned GET URL to the
+         *     object store. `ttl` is the URL lifetime (60–3600 s, never beyond the
+         *     transform's expiry). `409 transform_not_ready` while processing; `410
+         *     transform_expired` afterwards. Scope: `transforms:read`.
+         */
+        get: operations["getTransformContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transforms/{transform_id}/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transform_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extend the transform to the keep window (7 days)
+         * @description Scope: `transforms:write`.
+         */
+        post: operations["keepTransform"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/presets": {
         parameters: {
             query?: never;
@@ -488,6 +594,40 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
+    "transform.ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A transient transform finished; fetch the files with GET /v1/transforms/{id}/content */
+        post: operations["onTransformReady"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "transform.failed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A transient transform failed */
+        post: operations["onTransformFailed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "webhook.test": {
         parameters: {
             query?: never;
@@ -524,7 +664,7 @@ export interface components {
             };
         };
         /** @enum {string} */
-        Scope: "uploads:write" | "assets:read" | "assets:write" | "assets:delete" | "urls:sign" | "namespaces:admin" | "imports:write";
+        Scope: "uploads:write" | "assets:read" | "assets:write" | "assets:delete" | "urls:sign" | "namespaces:admin" | "imports:write" | "imports:platform" | "transforms:read" | "transforms:write";
         /**
          * @description Opaque id chosen by the product (organization, household, user …).
          * @example org_8f2c
@@ -533,10 +673,10 @@ export interface components {
         /** @enum {string} */
         Visibility: "public" | "private";
         /**
-         * @description `file` = document (PDF, DOCX, XLSX, PPTX, ODT, ODS, ODP, RTF, TXT, CSV).
+         * @description `file` = document (PDF, DOCX, XLSX, PPTX, ODT, ODS, ODP, RTF, TXT, CSV). `audio` = music, voice and podcasts (Opus/WebM first, FLAC for lossless sources; docs/adr/0019-audio-opus-first.md).
          * @enum {string}
          */
-        Kind: "image" | "video" | "file";
+        Kind: "image" | "video" | "file" | "audio";
         /**
          * @description Free-form JSON object stored with the asset (≤ 16 KB).
          * @example {
@@ -692,11 +832,102 @@ export interface components {
              * @example 0.991
              */
             savings_ratio: number | null;
+            /** @description Audio assets only. */
+            audio?: components["schemas"]["AudioInfo"];
+            /** @description Where the asset came from (`url`, `platform` or `cloud`). Platform imports carry the page facts. */
+            source?: components["schemas"]["Source"];
             error?: components["schemas"]["AssetError"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             ready_at: string | null;
+        };
+        /** @description Analysis document of an audio asset. */
+        AudioInfo: {
+            /** @description Source facts: codec, container, bitrate, channels, sample rate, duration. */
+            source?: {
+                [key: string]: unknown;
+            };
+            /** @description EBU R128 measurement (integrated LUFS, true peak, loudness range). */
+            loudness?: {
+                [key: string]: unknown;
+            } | null;
+            near_mono?: boolean;
+            /**
+             * @description What the encoder did.
+             * @enum {string}
+             */
+            decision?: "encoded" | "passthrough" | "kept_source" | "fallback";
+            /** @description Whitelisted tags only (title, artist, album, album_artist, track, disc, year, genre, composer). */
+            tags?: {
+                [key: string]: string;
+            };
+            chapters?: {
+                [key: string]: unknown;
+            }[];
+            /** @description 64 peak values (0–100) for a placeholder waveform. */
+            waveform_preview?: number[];
+        };
+        Source: {
+            /** @enum {string} */
+            type: "url" | "platform" | "cloud";
+            url?: string;
+            platform?: {
+                /** @example youtube */
+                site: string;
+                id?: string;
+                title?: string;
+                uploader?: string;
+                duration_sec?: number;
+                url: string;
+            };
+        };
+        /**
+         * @description A transient transform (docs/adr/0020-transient-transforms.md): fetch,
+         *     process, hand out, delete. Not an asset; the files live under `transient/`
+         *     in the private bucket until `expires_at`.
+         */
+        Transform: {
+            /** @example trf_01jd8x3k2m4n5p6q7r8s9t0v1w */
+            id: string;
+            /** @enum {string} */
+            status: "queued" | "processing" | "ready" | "failed" | "expired";
+            kind: components["schemas"]["Kind"];
+            namespace: components["schemas"]["Namespace"];
+            /** @description True when an existing ready transform of the same URL and preset version was returned. */
+            cached?: boolean;
+            keep: boolean;
+            source_bytes?: number;
+            result_bytes?: number;
+            duration_ms?: number;
+            files?: {
+                name: string;
+                format: string;
+                bytes: number;
+                content_type: string;
+                /**
+                 * Format: uri
+                 * @description Presigned object-store URL (content endpoint only).
+                 */
+                url?: string;
+                /** Format: date-time */
+                url_expires_at?: string;
+            }[];
+            analysis?: components["schemas"]["AudioInfo"];
+            metadata?: {
+                [key: string]: unknown;
+            };
+            source?: components["schemas"]["Source"];
+            error?: {
+                code?: string;
+                detail?: string;
+            };
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            finished_at?: string;
+            /** Format: date-time */
+            expires_at: string;
         };
         Original: {
             filename: string | null;
@@ -732,6 +963,17 @@ export interface components {
             /** @example acme/image/2026/11/blb_01jd8x3k2m4n5p6q7r8s9t0v1w/main-800x600.avif */
             key?: string;
             /**
+             * @description Audio renditions: opus, aac, flac, mp3 or vorbis.
+             * @example opus
+             */
+            codec?: string;
+            /** @description Audio renditions: bits per second. */
+            bitrate?: number;
+            /** @description Audio renditions. */
+            channels?: number;
+            /** @description Audio renditions. */
+            sample_rate?: number;
+            /**
              * @description Video renditions: the encoder that produced the file. `libx264` on a VAAPI host means the hardware encode fell back to software; `libsvtav1` means the video is AV1.
              * @enum {string}
              */
@@ -747,7 +989,7 @@ export interface components {
              * @description Present when `status` is `failed`.
              * @enum {string}
              */
-            code: "unsupported_media" | "too_large" | "too_many_pixels" | "corrupt" | "timeout" | "engine_failure" | "source_missing" | "checksum_mismatch" | "internal";
+            code: "unsupported_media" | "too_large" | "too_many_pixels" | "corrupt" | "timeout" | "engine_failure" | "source_missing" | "checksum_mismatch" | "internal" | "too_long" | "import_blocked" | "import_failed" | "platform_disabled" | "platform_unsupported_site" | "platform_live" | "platform_playlist" | "platform_unavailable" | "platform_drm" | "platform_rate_limited" | "platform_daily_limit" | "platform_failed";
             detail?: string;
         };
         Preset: {
@@ -890,6 +1132,34 @@ export interface components {
             /** Format: date-time */
             timestamp: string;
             data: components["schemas"]["QuotaEventData"];
+        };
+        TransformReadyEvent: {
+            /** @constant */
+            type: "transform.ready";
+            /** Format: date-time */
+            timestamp: string;
+            data: {
+                transform_id: string;
+                namespace: components["schemas"]["Namespace"];
+                kind: components["schemas"]["Kind"];
+                result_bytes: number;
+                /** Format: date-time */
+                expires_at: string;
+            };
+        };
+        TransformFailedEvent: {
+            /** @constant */
+            type: "transform.failed";
+            /** Format: date-time */
+            timestamp: string;
+            data: {
+                transform_id: string;
+                namespace: components["schemas"]["Namespace"];
+                error: {
+                    code: string;
+                    detail: string;
+                };
+            };
         };
         /** @description Sent only by the admin console's "Send test" action, regardless of the endpoint's event filter. */
         WebhookTestEvent: {
@@ -1559,10 +1829,23 @@ export interface operations {
                     mode?: components["schemas"]["CompressionMode"];
                     namespace: components["schemas"]["Namespace"];
                     visibility: components["schemas"]["Visibility"];
+                    /** @description With `mode`: choose the preset family when the URL does not reveal it. */
+                    kind?: components["schemas"]["Kind"];
                     filename?: string;
                     metadata?: {
                         [key: string]: unknown;
                     };
+                    /**
+                     * @description Download the page with yt-dlp (YouTube, TikTok, Instagram, Vimeo,
+                     *     SoundCloud, …). Needs the project opt-in (an owner enables it in the
+                     *     admin console) and the `imports:platform` scope. Errors:
+                     *     `platform_disabled` (403), `platform_not_installed` (409),
+                     *     `platform_unsupported_site` (422), `platform_rate_limited` and
+                     *     `platform_daily_limit` (429); job failures `platform_live`,
+                     *     `platform_playlist`, `platform_unavailable`, `platform_drm`,
+                     *     `too_long`, `platform_failed`.
+                     */
+                    platform?: boolean;
                 };
             };
         };
@@ -1624,6 +1907,214 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["ValidationFailed"];
+        };
+    };
+    listTransforms: {
+        parameters: {
+            query?: {
+                status?: "queued" | "processing" | "ready" | "failed" | "expired";
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Transform"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createTransform: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 1–255 printable ASCII characters, unique per logical request. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uri */
+                    url: string;
+                    preset?: string;
+                    mode?: components["schemas"]["CompressionMode"];
+                    kind?: components["schemas"]["Kind"];
+                    namespace: components["schemas"]["Namespace"];
+                    /** @description Seconds the result stays available once ready. Default 3600. */
+                    ttl?: number;
+                    /** @description Keep for the 7 day keep window instead of `ttl`. */
+                    keep?: boolean;
+                    no_cache?: boolean;
+                    /** @description Download the page with yt-dlp (see /v1/imports/url). */
+                    platform?: boolean;
+                    metadata?: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Served from the result cache. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transform"];
+                };
+            };
+            /** @description Accepted. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transform"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["PresetNotFound"];
+            422: components["responses"]["ValidationFailed"];
+            /** @description Too many transforms (`transform_limit`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getTransform: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transform_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transform"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteTransform: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transform_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getTransformContent: {
+        parameters: {
+            query?: {
+                ttl?: number;
+            };
+            header?: never;
+            path: {
+                transform_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transform"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            /** @description Not ready yet (`transform_not_ready`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Expired (`transform_expired`). */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    keepTransform: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transform_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transform"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            /** @description Expired (`transform_expired`). */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     listPresets: {
@@ -1988,6 +2479,74 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["QuotaExceededEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted. Any other status (or no answer within 10 s) is retried. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    onTransformReady: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The event id (`evt_…`). Identical across retries — deduplicate on it. */
+                "webhook-id": components["parameters"]["WebhookId"];
+                /** @description Unix seconds of the attempt. Reject values more than 5 minutes off. */
+                "webhook-timestamp": components["parameters"]["WebhookTimestamp"];
+                /**
+                 * @description Space-separated list of `v1,<base64>` signatures, where the value is
+                 *     HMAC-SHA256 over `{webhook-id}.{webhook-timestamp}.{raw body}` keyed
+                 *     with the base64-decoded part of the endpoint secret after `whsec_`
+                 *     (Standard Webhooks).
+                 */
+                "webhook-signature": components["parameters"]["WebhookSignature"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransformReadyEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted. Any other status (or no answer within 10 s) is retried. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    onTransformFailed: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The event id (`evt_…`). Identical across retries — deduplicate on it. */
+                "webhook-id": components["parameters"]["WebhookId"];
+                /** @description Unix seconds of the attempt. Reject values more than 5 minutes off. */
+                "webhook-timestamp": components["parameters"]["WebhookTimestamp"];
+                /**
+                 * @description Space-separated list of `v1,<base64>` signatures, where the value is
+                 *     HMAC-SHA256 over `{webhook-id}.{webhook-timestamp}.{raw body}` keyed
+                 *     with the base64-decoded part of the endpoint secret after `whsec_`
+                 *     (Standard Webhooks).
+                 */
+                "webhook-signature": components["parameters"]["WebhookSignature"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransformFailedEvent"];
             };
         };
         responses: {

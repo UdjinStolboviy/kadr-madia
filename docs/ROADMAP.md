@@ -66,6 +66,18 @@ Estimates assume one full-time engineer working with AI agents.
 - Cloudflare Access JWT verification on the admin listener; opt-in AV1 (SVT-AV1) video codec.
 - Next: per-agent activity analytics; AV1 + H.264 pair in one preset.
 
+## M6 — Audio, transient transforms, platform imports (3–4 weeks) — planned
+
+Detailed plan: [M6-AUDIO-TRANSFORMS-PLAN.md](M6-AUDIO-TRANSFORMS-PLAN.md) · ADRs [0019](adr/0019-audio-opus-first.md), [0020](adr/0020-transient-transforms.md), [0021](adr/0021-platform-imports-opt-in.md).
+
+- **A0:** playback matrix for Opus/WebM, Opus/Ogg, AAC/M4A, FLAC; CC0 audio fixtures.
+- **A — audio:** `kind = audio`; Opus (main), FLAC (lossless), optional AAC; modes `audio-compact|balanced|quality` and `audio-voice|podcast|music|lossless`; near-mono → mono, no bitrate upscaling, passthrough, keep-smaller; EBU R128 loudness (normalise voice/podcasts, measure music); tag whitelist, cover art, waveform; audio from video; `audio_sec_month` quotas; `<KadrAudio>`.
+- **B — transient transforms:** `/v1/transforms` (fetch → process → result in `transient/` of the private bucket → deleted at TTL); result cache, `keep`, limits, metering; ffmpeg protocol whitelist everywhere.
+- **C — platform imports:** yt-dlp off by default, enabled only by a project owner after a warning modal; allowlisted sites, egress proxy, no cookies/DRM/live/playlists, backoff, takedown action.
+- **D — later:** transcription (whisper.cpp), Opus audio in AV1 video, audio previews.
+
+**Done when:** a 60-minute speech MP3 podcast becomes ≤ 25 MB Opus (48k mono) at −16 LUFS in < 60 s; a WAV album track becomes bit-exact FLAC or transparent Opus; a WhatsApp voice note is stored without re-encoding; a transform's objects are gone ≤ 2 min after its TTL; platform imports cannot run in a project whose owner has not confirmed the warning.
+
 ## M5 — Scale & SaaS-ready (as needed)
 
 - `kadr worker` on separate nodes (internal lease API, mTLS); GPU node with NVENC/QSV.
@@ -84,4 +96,5 @@ Estimates assume one full-time engineer working with AI agents.
 | Proxmox uplink for pulling video from R2 | Video queue grows | VAAPI, S2 workers on a VPS/Hetzner close to R2 |
 | R2 terms change (pricing, ToS) | Cost | `StorageDriver` abstraction; B2/Hetzner/Garage as drop-in replacements without API changes |
 | ≤ 20 KB quality on complex photos | User dissatisfaction | `photo-balanced` alternative, `over_budget` flag, Playground for tuning |
+| Platform imports: ToS, copyright, IP blocking | Legal exposure, failed downloads | Off by default, owner opt-in with recorded acknowledgement, allowlisted sites, no DRM/accounts, backoff, takedown action (ADR-0021) |
 | Bus factor = 1 | Maintainability | ADRs, OpenAPI, tests, runbooks in OPERATIONS.md |

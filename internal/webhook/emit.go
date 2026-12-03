@@ -21,6 +21,8 @@ const (
 	EventQuotaWarning    = "quota.warning"
 	EventQuotaExceeded   = "quota.exceeded"
 	EventNamespacePurged = "namespace.purged"
+	EventTransformReady  = "transform.ready"
+	EventTransformFailed = "transform.failed"
 	// EventTest is sent by the admin "test" action only.
 	EventTest = "webhook.test"
 )

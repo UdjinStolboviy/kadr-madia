@@ -8,6 +8,7 @@ import { api, errorMessage, isApiError } from "./api";
 import type {
   AgentInput,
   AgentRun,
+  EnablePlatformRequest,
   ModerationSettings,
   ScheduleInput,
   SetModerationRequest,
@@ -58,6 +59,7 @@ export const qk = {
   agentSettings: ["agents", "settings"] as const,
   approvals: ["agent-approvals"] as const,
   moderation: (projectId: string) => ["projects", projectId, "moderation"] as const,
+  platform: (projectId: string) => ["projects", projectId, "platform-imports"] as const,
   moderationSettings: (projectId: string) => ["projects", projectId, "moderation-settings"] as const,
   oauthGrant: (id: string) => ["oauth", "grants", id] as const,
   schedules: ["agent-schedules"] as const,
@@ -135,6 +137,9 @@ export const agentSettingsQuery = queryOptions({
   queryFn: () => api.agents.settings(),
   refetchInterval: 30_000,
 });
+
+export const platformQuery = (projectId: string) =>
+  queryOptions({ queryKey: qk.platform(projectId), queryFn: () => api.platform.get(projectId) });
 
 export const moderationSettingsQuery = (projectId: string) =>
   queryOptions({ queryKey: qk.moderationSettings(projectId), queryFn: () => api.moderation.settings(projectId) });
@@ -593,5 +598,42 @@ export function useStartRun() {
       toast.success(t("agents.runs.started"));
       invalidateSchedules(qc);
     },
+  });
+}
+
+export function useEnablePlatform(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: EnablePlatformRequest) => api.platform.enable(projectId, body),
+    onSuccess: (res) => {
+      qc.setQueryData(qk.platform(projectId), res);
+      void qc.invalidateQueries({ queryKey: qk.audit });
+    },
+  });
+}
+
+export function useTakedownPlatform(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { site: string; id?: string }) => api.platform.takedown(projectId, body),
+    onSuccess: (res) => {
+      toast.success(t("platform.takedownDone", { assets: String(res.assets_deleted), transforms: String(res.transforms_deleted) }));
+      void qc.invalidateQueries({ queryKey: ["assets"] });
+      void qc.invalidateQueries({ queryKey: qk.audit });
+    },
+    onError: onErrorToast("platform.takedownFailed"),
+  });
+}
+
+export function useDisablePlatform(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.platform.disable(projectId),
+    onSuccess: (res) => {
+      qc.setQueryData(qk.platform(projectId), res);
+      toast.success(t("platform.disabledToast"));
+      void qc.invalidateQueries({ queryKey: qk.audit });
+    },
+    onError: onErrorToast("platform.disableFailed"),
   });
 }

@@ -354,7 +354,7 @@ func (s *Server) handleSavePresetVersion(w http.ResponseWriter, r *http.Request)
 	} else {
 		var k struct{ Kind string }
 		_ = json.Unmarshal(in.Params, &k)
-		if k.Kind == "video" || k.Kind == "file" {
+		if k.Kind == "video" || k.Kind == "file" || k.Kind == "audio" {
 			kind = k.Kind
 		}
 	}
@@ -416,6 +416,17 @@ func normalizePresetParams(kind string, raw json.RawMessage) (json.RawMessage, s
 			return nil, msg
 		}
 		b, _ := json.Marshal(v)
+		return b, ""
+	}
+	if kind == "audio" {
+		var a preset.AudioParams
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, "must be valid audio preset parameters JSON"
+		}
+		if msg := a.Validate(); msg != "" {
+			return nil, msg
+		}
+		b, _ := json.Marshal(a)
 		return b, ""
 	}
 	if kind == "file" {

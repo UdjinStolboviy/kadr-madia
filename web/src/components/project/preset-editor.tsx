@@ -498,6 +498,131 @@ function VideoForm({ draft, set, err }: { draft: Obj; set: (path: string[], v: u
   );
 }
 
+const AUDIO_CONTAINER: Record<string, string> = { opus: "webm", aac: "m4a", flac: "flac" };
+
+function AudioForm({ draft, set, err }: { draft: Obj; set: (path: string[], v: unknown) => void; err: (...keys: string[]) => string | undefined }) {
+  const t = useT();
+  const outputs = Array.isArray(draft.outputs) ? (draft.outputs as Obj[]) : [];
+  const main = outputs[0] ?? {};
+  const codec = String(main.codec ?? "opus");
+  const setOut = (patch: Obj) => set(["outputs"], [{ ...main, ...patch }, ...outputs.slice(1)]);
+  const loudMode = String(getIn(draft, ["loudness", "mode"]) ?? "measure");
+  const waveOn = !!getIn(draft, ["waveform"]);
+  const coverOn = !!getIn(draft, ["cover"]);
+  const mb = (path: string[]) => {
+    const v = getIn(draft, path);
+    return typeof v === "number" ? Math.round(v / (1 << 20)) : undefined;
+  };
+  const minutes = (path: string[]) => {
+    const v = getIn(draft, path);
+    return typeof v === "number" ? Math.round(v / 60) : undefined;
+  };
+  return (
+    <>
+      <Section title={t("audio.ed.output")}>
+        <Field label={t("audio.ed.codec")} htmlFor="pe-acodec" hint={t("audio.ed.codecHint")} error={err("outputs")}>
+          <SelectField
+            id="pe-acodec"
+            value={codec}
+            onChange={(v) => setOut({ codec: v, container: AUDIO_CONTAINER[v] ?? "webm", ...(v === "flac" ? { bitrate: undefined, monoBitrate: undefined } : {}) })}
+            options={[
+              { value: "opus", label: "Opus (WebM)" },
+              { value: "aac", label: "AAC (M4A)" },
+              { value: "flac", label: "FLAC" },
+            ]}
+          />
+        </Field>
+        {codec !== "flac" && (
+          <div className="grid grid-cols-2 items-start gap-3 [&>*]:min-w-0">
+            <Field label={t("audio.ed.bitrate")} htmlFor="pe-abitrate" hint={t("audio.ed.bitrateHint")}>
+              <Input id="pe-abitrate" value={String(main.bitrate ?? "")} placeholder="96k" onChange={(e) => setOut({ bitrate: e.target.value })} />
+            </Field>
+            <Field label={t("audio.ed.monoBitrate")} htmlFor="pe-amono">
+              <Input id="pe-amono" value={String(main.monoBitrate ?? "")} placeholder="48k" onChange={(e) => setOut({ monoBitrate: e.target.value })} />
+            </Field>
+          </div>
+        )}
+        <Field label={t("audio.ed.channels")} htmlFor="pe-ach" error={err("channels")}>
+          <SelectField
+            id="pe-ach"
+            value={String(draft.channels ?? "auto")}
+            onChange={(v) => set(["channels"], v)}
+            options={[
+              { value: "auto", label: t("audio.ed.chAuto") },
+              { value: "mono", label: t("audio.ed.chMono") },
+              { value: "stereo", label: t("audio.ed.chStereo") },
+              { value: "source", label: t("audio.ed.chSource") },
+            ]}
+          />
+        </Field>
+        <SwitchRow id="pe-apass" label={t("audio.ed.passthrough")} hint={t("audio.ed.passthroughHint")} checked={draft.passthrough === true} onChange={(v) => set(["passthrough"], v)} />
+        <Field label={t("audio.ed.minSavings")} htmlFor="pe-amin" error={err("minSavingsPercent")}>
+          <NumberInput id="pe-amin" value={draft.minSavingsPercent} onChange={(v) => set(["minSavingsPercent"], v)} min={0} max={90} suffix="%" />
+        </Field>
+      </Section>
+
+      <Section title={t("audio.ed.loudness")}>
+        <Field label={t("audio.ed.loudness")} htmlFor="pe-aloud" error={err("loudness")}>
+          <SelectField
+            id="pe-aloud"
+            value={loudMode}
+            onChange={(v) => {
+              set(["loudness", "mode"], v);
+              if (v === "normalize" && typeof getIn(draft, ["loudness", "targetLufs"]) !== "number") set(["loudness", "targetLufs"], -16);
+            }}
+            options={[
+              { value: "measure", label: t("audio.ed.loudMeasure") },
+              { value: "normalize", label: t("audio.ed.loudNormalize") },
+            ]}
+          />
+        </Field>
+        {loudMode === "normalize" && (
+          <Field label={t("audio.ed.target")} htmlFor="pe-alufs" error={err("loudness.targetLufs")}>
+            <NumberInput id="pe-alufs" value={getIn(draft, ["loudness", "targetLufs"])} onChange={(v) => set(["loudness", "targetLufs"], v)} min={-30} max={-5} step={0.5} suffix="LUFS" />
+          </Field>
+        )}
+      </Section>
+
+      <Section title={t("audio.ed.tags")}>
+        <SelectField
+          id="pe-atags"
+          value={String(draft.tags ?? "music")}
+          onChange={(v) => set(["tags"], v)}
+          options={[
+            { value: "music", label: t("audio.ed.tagsMusic") },
+            { value: "strip", label: t("audio.ed.tagsStrip") },
+          ]}
+        />
+        <SwitchRow
+          id="pe-awave"
+          label={t("audio.ed.waveform")}
+          hint={t("audio.ed.waveformHint")}
+          checked={waveOn}
+          onChange={(v) => set(["waveform"], v ? { bins: 800, previewBins: 64 } : undefined)}
+        />
+        <SwitchRow
+          id="pe-acover"
+          label={t("audio.ed.cover")}
+          hint={t("audio.ed.coverHint")}
+          checked={coverOn}
+          onChange={(v) => set(["cover"], v ? { maxSide: 512, maxBytes: 20480 } : undefined)}
+        />
+      </Section>
+
+      <Section title={t("presets.ed.fileInput")}>
+        <div className="grid grid-cols-2 items-start gap-3 [&>*]:min-w-0">
+          <Field label={t("audio.ed.maxInput")} htmlFor="pe-amaxin" error={err("limits.maxInputBytes")}>
+            <NumberInput id="pe-amaxin" value={mb(["limits", "maxInputBytes"])} onChange={(v) => set(["limits", "maxInputBytes"], v === undefined ? undefined : Math.round(v * (1 << 20)))} min={1} max={5120} suffix="MB" />
+          </Field>
+          <Field label={t("audio.ed.maxDuration")} htmlFor="pe-amaxdur" error={err("limits.maxDurationSec")}>
+            <NumberInput id="pe-amaxdur" value={minutes(["limits", "maxDurationSec"])} onChange={(v) => set(["limits", "maxDurationSec"], v === undefined ? undefined : Math.round(v * 60))} min={1} max={360} suffix="min" />
+          </Field>
+        </div>
+      </Section>
+    </>
+  );
+}
+
 function FileForm({ draft, set, err }: { draft: Obj; set: (path: string[], v: unknown) => void; err: (...keys: string[]) => string | undefined }) {
   const t = useT();
   const strategy = String(getIn(draft, ["optimize", "strategy"]) ?? "none");
@@ -653,6 +778,7 @@ export function PresetEditor({
   const err = (...keys: string[]) => (serverMsg && keys.some((k) => serverMsg.startsWith(k)) ? serverMsg : undefined);
   const isVideo = preset?.kind === "video";
   const isFile = preset?.kind === "file";
+  const isAudio = preset?.kind === "audio";
 
   const onSave = () => {
     if (!preset) return;
@@ -683,7 +809,7 @@ export function PresetEditor({
           </SheetDescription>
         </SheetHeader>
         <div className="grid flex-1 content-start gap-6 overflow-y-auto p-4">
-          {preset && (isVideo ? <VideoForm draft={draft} set={set} err={err} /> : isFile ? <FileForm draft={draft} set={set} err={err} /> : <ImageForm draft={draft} set={set} err={err} />)}
+          {preset && (isVideo ? <VideoForm draft={draft} set={set} err={err} /> : isAudio ? <AudioForm draft={draft} set={set} err={err} /> : isFile ? <FileForm draft={draft} set={set} err={err} /> : <ImageForm draft={draft} set={set} err={err} />)}
           {serverMsg && (
             <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive" role="alert">
               {serverMsg}
@@ -696,7 +822,7 @@ export function PresetEditor({
           )}
         </div>
         <SheetFooter className="flex-row flex-wrap items-center justify-between gap-y-2 border-t">
-          {!isVideo && !isFile && preset ? (
+          {!isVideo && !isFile && !isAudio && preset ? (
             <Button variant="ghost" size="sm" asChild>
               <Link to="/playground" search={{ project: projectId, preset: preset.slug }}>
                 <FlaskConical /> {t("presets.ed.tryPlayground")}

@@ -62,6 +62,9 @@ const (
 	AgentsManage Action = "agents:manage"
 	// AgentSelf: an agent reading its own identity and approvals.
 	AgentSelf Action = "agent:self"
+	// PlatformManage: turn platform downloads (yt-dlp) on or off and change
+	// their limits. Owner only, never granted to agents (ADR 0021).
+	PlatformManage Action = "platform:manage"
 )
 
 // Levels.
@@ -120,7 +123,7 @@ type Grant struct {
 // Allows reports whether the grant permits a.
 func (g Grant) Allows(a Action) bool {
 	switch a {
-	case "", SessionOnly, AgentsView, AgentsManage:
+	case "", SessionOnly, AgentsView, AgentsManage, PlatformManage:
 		return false
 	case AgentSelf:
 		return true
@@ -153,6 +156,8 @@ func RoleAllows(role string, a Action) bool {
 		return role == "owner" || role == "admin" || role == "viewer"
 	case AgentSelf, "":
 		return false
+	case PlatformManage:
+		return role == "owner"
 	}
 	switch role {
 	case "owner", "admin":

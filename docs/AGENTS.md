@@ -44,7 +44,7 @@ Every Admin API route has exactly one *action*. A token has a **level**, plus op
 
 Rules:
 - Sensitive permissions require at least the `edit` level, and only an **owner** may grant them. Admins can issue tokens up to `full`. Viewers can see agents and approvals but cannot change them.
-- Agents can never manage agents or approvals, flip the global switch, or touch anyone's sign-in (passwords, TOTP, passkeys).
+- Agents can never manage agents or approvals, flip the global switch, touch anyone's sign-in (passwords, TOTP, passkeys), or turn platform downloads (yt-dlp) on or off or change their limits: that is `platform:manage`, an owner-only action no agent can be granted. Deleting every asset from a platform source ("takedown") needs `assets:delete` and follows the usual approval rules.
 - **Project scope:** a token can be limited to a list of projects. It then sees only those projects, including in the audit log. Instance-wide endpoints (jobs, storage profiles, project creation, billing rates, edge publishing) need a token valid for all projects. Resources addressed by id (webhooks, deliveries, API keys, signing keys, cloud connections) are resolved to their project and checked.
 
 ## Safety controls

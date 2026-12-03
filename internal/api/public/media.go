@@ -44,6 +44,15 @@ func (h *handlers) routes(r chi.Router) {
 	r.With(imp).Post("/imports/cloud", h.importCloud)
 	r.With(auth.RequireScope(auth.ScopeURLsSign)).Post("/signed-urls", h.signURLs)
 
+	tw := auth.RequireScope(auth.ScopeTransformsWrite)
+	tr := requireAnyScope(auth.ScopeTransformsRead, auth.ScopeTransformsWrite)
+	r.With(tw).Post("/transforms", h.createTransform)
+	r.With(tr).Get("/transforms", h.listTransforms)
+	r.With(tr).Get("/transforms/{id}", h.getTransform)
+	r.With(tr).Get("/transforms/{id}/content", h.transformContent)
+	r.With(tw).Post("/transforms/{id}/keep", h.keepTransform)
+	r.With(tw).Delete("/transforms/{id}", h.deleteTransform)
+
 	r.Get("/presets", h.listPresets)
 	r.Get("/presets/{slug}", h.getPreset)
 
@@ -237,7 +246,7 @@ func (h *handlers) createServerAsset(w http.ResponseWriter, r *http.Request) {
 				h.fail(w, r, err)
 				return
 			}
-		case "preset", "mode", "namespace", "visibility", "metadata", "filename":
+		case "preset", "mode", "kind", "namespace", "visibility", "metadata", "filename":
 			v, err := io.ReadAll(io.LimitReader(part, pipeline.MaxMetadataBytes+1))
 			if err != nil {
 				httpx.WriteProblem(w, http.StatusBadRequest, "invalid_multipart", err.Error())
@@ -248,6 +257,8 @@ func (h *handlers) createServerAsset(w http.ResponseWriter, r *http.Request) {
 				in.Preset = string(v)
 			case "mode":
 				in.Mode = string(v)
+			case "kind":
+				in.Kind = string(v)
 			case "namespace":
 				in.Namespace = string(v)
 			case "visibility":
@@ -388,6 +399,9 @@ func (h *handlers) importURL(w http.ResponseWriter, r *http.Request) {
 		badJSON(w, err)
 		return
 	}
+	if in.Platform && !requirePlatformScope(w, r) {
+		return
+	}
 	a, err := h.svc.ImportURL(r.Context(), projectID(r), in)
 	if err != nil {
 		h.fail(w, r, err)
@@ -409,4 +423,84 @@ func (h *handlers) importCloud(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusAccepted, a)
+}
+
+// createTransform handles POST /v1/transforms → 202 (200 when served from the result cache).
+func (h *handlers) createTransform(w http.ResponseWriter, r *http.Request) {
+	var in pipeline.TransformInput
+	if err := httpx.DecodeJSON(w, r, &in); err != nil {
+		badJSON(w, err)
+		return
+	}
+	if in.Platform && !requirePlatformScope(w, r) {
+		return
+	}
+	t, err := h.svc.CreateTransform(r.Context(), projectID(r), in)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	status := http.StatusAccepted
+	if t.Cached {
+		status = http.StatusOK
+	}
+	httpx.WriteJSON(w, status, t)
+}
+
+func (h *handlers) listTransforms(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	ts, err := h.svc.ListTransforms(r.Context(), projectID(r), r.URL.Query().Get("status"), limit)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": ts})
+}
+
+func (h *handlers) getTransform(w http.ResponseWriter, r *http.Request) {
+	t, err := h.svc.GetTransform(r.Context(), projectID(r), chi.URLParam(r, "id"))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, t)
+}
+
+// transformContent handles GET /v1/transforms/{id}/content: the result files as
+// presigned object-store URLs (?ttl=seconds). Kadr never proxies the bytes.
+func (h *handlers) transformContent(w http.ResponseWriter, r *http.Request) {
+	ttl, _ := strconv.Atoi(r.URL.Query().Get("ttl"))
+	t, err := h.svc.TransformContent(r.Context(), projectID(r), chi.URLParam(r, "id"), time.Duration(ttl)*time.Second)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.WriteJSON(w, http.StatusOK, t)
+}
+
+func (h *handlers) keepTransform(w http.ResponseWriter, r *http.Request) {
+	t, err := h.svc.KeepTransform(r.Context(), projectID(r), chi.URLParam(r, "id"))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, t)
+}
+
+func (h *handlers) deleteTransform(w http.ResponseWriter, r *http.Request) {
+	if err := h.svc.DeleteTransform(r.Context(), projectID(r), chi.URLParam(r, "id")); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// requirePlatformScope enforces the imports:platform scope of platform sources.
+func requirePlatformScope(w http.ResponseWriter, r *http.Request) bool {
+	if p, ok := auth.PrincipalFrom(r.Context()); ok && p.HasScope(auth.ScopeImportsPlatform) {
+		return true
+	}
+	httpx.WriteProblem(w, http.StatusForbidden, "insufficient_scope", "API key lacks scope "+auth.ScopeImportsPlatform)
+	return false
 }

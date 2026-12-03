@@ -62,8 +62,8 @@ func (s *Service) ListAssets(ctx context.Context, projectID string, in ListAsset
 			return nil, err
 		}
 	}
-	if in.Kind != "" && in.Kind != "image" && in.Kind != "video" && in.Kind != "file" {
-		errs["kind"] = `must be "image", "video" or "file"`
+	if in.Kind != "" && in.Kind != "image" && in.Kind != "video" && in.Kind != "file" && in.Kind != "audio" {
+		errs["kind"] = `must be "image", "video", "audio" or "file"`
 	}
 	switch in.Status {
 	case "", db.AssetProcessing, db.AssetReady, db.AssetFailed:
@@ -282,10 +282,13 @@ func (s *Service) NamespaceUsage(ctx context.Context, projectID, ns string) (*Us
 		return nil, err
 	}
 	v.UsedBytes, v.ReservedBytes, v.AssetCount = n.UsedBytes, n.ReservedBytes, n.AssetCount
-	v.QuotaBytes, v.QuotaAssets, v.QuotaVideoSecMonth = n.QuotaBytes, n.QuotaAssets, n.QuotaVideoSecMonth
+	v.QuotaBytes, v.QuotaAssets, v.QuotaVideoSecMonth, v.QuotaAudioSecMonth = n.QuotaBytes, n.QuotaAssets, n.QuotaVideoSecMonth, n.QuotaAudioSecMonth
 	now := s.now().UTC()
 	first := now.AddDate(0, 0, -now.Day()+1).Format("2006-01-02")
 	if v.VideoSecMonth, err = s.store.SumVideoSec(ctx, projectID, ns, first, now.Format("2006-01-02")); err != nil {
+		return nil, err
+	}
+	if v.AudioSecMonth, err = s.store.SumAudioSec(ctx, projectID, ns, first, now.Format("2006-01-02")); err != nil {
 		return nil, err
 	}
 	return v, nil
@@ -296,6 +299,7 @@ type QuotaInput struct {
 	QuotaBytes         *int64 `json:"quota_bytes"`
 	QuotaAssets        *int64 `json:"quota_assets"`
 	QuotaVideoSecMonth *int64 `json:"quota_video_sec_month"`
+	QuotaAudioSecMonth *int64 `json:"quota_audio_sec_month"`
 }
 
 // SetNamespaceQuota replaces the limits of a namespace.
@@ -304,7 +308,7 @@ func (s *Service) SetNamespaceQuota(ctx context.Context, projectID, ns string, i
 	if !ValidNamespace(ns) {
 		errs["namespace"] = "invalid namespace"
 	}
-	for name, v := range map[string]*int64{"quota_bytes": in.QuotaBytes, "quota_assets": in.QuotaAssets, "quota_video_sec_month": in.QuotaVideoSecMonth} {
+	for name, v := range map[string]*int64{"quota_bytes": in.QuotaBytes, "quota_assets": in.QuotaAssets, "quota_video_sec_month": in.QuotaVideoSecMonth, "quota_audio_sec_month": in.QuotaAudioSecMonth} {
 		if v != nil && *v < 0 {
 			errs[name] = "must be >= 0 or null"
 		}
@@ -316,7 +320,7 @@ func (s *Service) SetNamespaceQuota(ctx context.Context, projectID, ns string, i
 		return nil, err
 	}
 	err := s.store.InTx(ctx, func(tx *db.Store) error {
-		if err := tx.SetNamespaceQuota(ctx, projectID, ns, in.QuotaBytes, in.QuotaAssets, in.QuotaVideoSecMonth, s.now()); err != nil {
+		if err := tx.SetNamespaceQuota(ctx, projectID, ns, in.QuotaBytes, in.QuotaAssets, in.QuotaVideoSecMonth, in.QuotaAudioSecMonth, s.now()); err != nil {
 			return err
 		}
 		return s.updateQuotaAlerts(ctx, tx, projectID, ns)

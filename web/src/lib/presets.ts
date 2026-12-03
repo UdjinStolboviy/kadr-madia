@@ -269,9 +269,43 @@ function fileSummary(p: Obj): PresetSummary {
   return { headline: parts.join(" · ") || t("common.preset.fileDefault"), facts };
 }
 
+function audioSummary(p: Obj): PresetSummary {
+  const facts: PresetFact[] = [];
+  const parts: string[] = [];
+  const outs = Array.isArray(p.outputs) ? (p.outputs as Obj[]) : [];
+  const main = outs[0];
+  if (main) {
+    const codec = String(str(main.codec) ?? "opus").toUpperCase();
+    const br = str(main.bitrate);
+    const mono = str(main.monoBitrate);
+    const label = br ? `${codec} ${br}${mono ? ` / ${mono} mono` : ""}` : codec;
+    parts.push(label);
+    facts.push({ label: t("audio.sum.codec"), value: label });
+  }
+  const ch = str(p.channels);
+  if (ch) facts.push({ label: t("audio.sum.channels"), value: ch });
+  const loud = obj(p.loudness);
+  if (loud) {
+    const value = str(loud.mode) === "normalize" ? t("audio.sum.normalize", { lufs: String(num(loud.targetLufs) ?? -16) }) : t("audio.sum.measure");
+    facts.push({ label: t("audio.sum.loudness"), value });
+    if (str(loud.mode) === "normalize") parts.push(`${num(loud.targetLufs) ?? -16} LUFS`);
+  }
+  const extras = [obj(p.waveform) && t("audio.sum.waveform"), obj(p.cover) && t("audio.sum.cover"), p.passthrough === true && t("audio.sum.passthrough")].filter(Boolean);
+  if (extras.length) facts.push({ label: t("audio.sum.extras"), value: extras.join(" · ") });
+  const lim = obj(p.limits);
+  if (lim) {
+    const items: string[] = [];
+    if (num(lim.maxInputBytes) !== null) items.push(`≤ ${formatBytes(num(lim.maxInputBytes))}`);
+    if (num(lim.maxDurationSec) !== null) items.push(`≤ ${t("common.preset.minutes", { n: Math.round(num(lim.maxDurationSec)! / 60) })}`);
+    if (items.length) facts.push({ label: t("common.preset.input"), value: items.join(" · ") });
+  }
+  return { headline: parts.join(" · ") || t("audio.sum.default"), facts };
+}
+
 export function summarizePreset(kind: string, params: Record<string, unknown>): PresetSummary {
   try {
     const k = str(params.kind) ?? kind;
+    if (k === "audio") return audioSummary(params);
     return k === "video" ? videoSummary(params) : k === "file" ? fileSummary(params) : imageSummary(params);
   } catch {
     return { headline: t("common.preset.generic", { kind }), facts: [] };
@@ -282,5 +316,5 @@ const MODE_NAMES = ["compact", "balanced", "quality"];
 
 /** The nine built-in compression-mode presets (image-, video-, file-<mode>). */
 export function isModeSlug(slug: string): boolean {
-  return MODE_NAMES.some((m) => slug === `image-${m}` || slug === `video-${m}` || slug === `file-${m}`);
+  return MODE_NAMES.some((m) => slug === `image-${m}` || slug === `video-${m}` || slug === `file-${m}` || slug === `audio-${m}`);
 }

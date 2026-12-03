@@ -84,3 +84,29 @@ func TestTelegramRedactsToken(t *testing.T) {
 		t.Fatalf("token leaked or no error: %v", err)
 	}
 }
+
+func TestDeadPlatformJobsPointAtYtDlpUpdate(t *testing.T) {
+	ctx := context.Background()
+	store := dbtest.Open(t)
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	for i := 0; i < 3; i++ {
+		past := now.Add(-time.Minute)
+		_, _, err := store.InsertJob(ctx, &db.Job{ID: db.NewID(db.PrefixJob), Kind: "import_url", Pool: queue.PoolPlatform, Payload: []byte(`{}`),
+			Status: db.JobQueued, MaxAttempts: 1, RunAt: past, CreatedAt: past})
+		if err != nil {
+			t.Fatal(err)
+		}
+		j, err := store.ClaimJob(ctx, queue.PoolPlatform, "w", past, now.Add(time.Hour))
+		if err != nil || j == nil {
+			t.Fatalf("claim: %v %v", j, err)
+		}
+		if _, err := store.KillJob(ctx, j.ID, "w", now, "boom"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := &rec{}
+	New(store, r, Thresholds{Now: func() time.Time { return now }}, "test", nil).Check(ctx)
+	if len(r.msgs) != 1 || !strings.Contains(r.msgs[0], "kadr yt-dlp update") {
+		t.Fatalf("msgs: %v", r.msgs)
+	}
+}

@@ -3,12 +3,16 @@ package main
 import (
 	"context"
 	"log/slog"
+	"os"
 	"time"
 
+	"github.com/UdjinStolboviy/kadr-madia/internal/capabilities"
+	"github.com/UdjinStolboviy/kadr-madia/internal/engine/audio"
 	"github.com/UdjinStolboviy/kadr-madia/internal/engine/fakeimage"
 	"github.com/UdjinStolboviy/kadr-madia/internal/engine/file"
 	"github.com/UdjinStolboviy/kadr-madia/internal/engine/image"
 	"github.com/UdjinStolboviy/kadr-madia/internal/engine/video"
+	"github.com/UdjinStolboviy/kadr-madia/internal/importer"
 	"github.com/UdjinStolboviy/kadr-madia/internal/preset"
 )
 
@@ -61,4 +65,29 @@ func newFileEngine(log *slog.Logger) file.Engine {
 	e := file.New(file.Config{Nice: true})
 	log.Info("document engine ready", "ghostscript", e.HasGhostscript(), "qpdf", e.HasQPDF(), "pdftotext", e.HasPDFToText())
 	return e
+}
+
+// newAudioEngine returns the ffmpeg audio engine, or nil when ffmpeg/ffprobe
+// are missing (audio presets then fail with a retryable engine error).
+func newAudioEngine(log *slog.Logger) audio.Engine {
+	e, err := audio.New(audio.Config{Nice: true})
+	if err != nil {
+		log.Error("audio engine unavailable; audio jobs will fail until ffmpeg is installed", "err", err)
+		return nil
+	}
+	opus, aac, flac := e.Encoders()
+	log.Info("audio engine ready", "opus", opus, "aac", aac, "flac", flac)
+	return e
+}
+
+// newPlatform builds the yt-dlp runner: KADR_YTDLP_BIN, else the pinned binary
+// in /opt/kadr/bin when present, else yt-dlp from PATH. Whether platform
+// downloads are available at all is decided per project by an owner (ADR 0021).
+func newPlatform(bin string) *importer.Platform {
+	if bin == "" {
+		if _, err := os.Stat(capabilities.YtDlpPinnedPath); err == nil {
+			bin = capabilities.YtDlpPinnedPath
+		}
+	}
+	return &importer.Platform{Bin: bin}
 }

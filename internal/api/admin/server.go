@@ -104,6 +104,12 @@ type AssetService interface {
 	GetAsset(ctx context.Context, projectID, id string) (*pipeline.AssetView, error)
 	DeleteAsset(ctx context.Context, projectID, id string) error
 	ReadPreview(ctx context.Context, projectID, assetID string, targetWidth, maxBytes int64) (*pipeline.Preview, error)
+	// Platform imports (ADR 0021).
+	PlatformSettings(ctx context.Context, projectID string) (*pipeline.PlatformSettingsView, error)
+	EnablePlatformImports(ctx context.Context, projectID, adminID, ip string, in pipeline.EnablePlatformInput) error
+	DisablePlatformImports(ctx context.Context, projectID string) error
+	SetPlatformSites(ctx context.Context, projectID string, sites []string, dailyLimit int) error
+	TakedownSource(ctx context.Context, projectID string, m db.SourceMatch) (assets, transforms int, err error)
 }
 
 // Server is the admin HTTP handler.

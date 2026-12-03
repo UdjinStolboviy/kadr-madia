@@ -180,6 +180,28 @@ export function modePresets(projectId: string, createdAt: string): Preset[] {
     created_at: createdAt,
     params: { kind: "file", limits: fileLimits, optimize, thumbnail, text: { enabled: true, maxBytes: 2097152 }, retainOriginal: false },
   });
+  const aud = (slug: string, description: string, bitrate: string, extra: Record<string, unknown> = {}): Preset => ({
+    id: ulid("pst_"),
+    slug,
+    kind: "audio",
+    description,
+    current_version: 1,
+    created_at: createdAt,
+    params: {
+      kind: "audio",
+      outputs: [{ name: "main", codec: "opus", container: "webm", bitrate, monoBitrate: `${Math.round(parseInt(bitrate, 10) / 2)}k`, application: "audio" }],
+      channels: "auto",
+      nearMonoThresholdDb: -40,
+      loudness: { mode: "measure" },
+      passthrough: true,
+      minSavingsPercent: 5,
+      tags: "music",
+      waveform: { points: 800 },
+      cover: { maxSide: 640 },
+      limits: { maxInputBytes: 536870912, maxDurationSec: 14400 },
+      ...extra,
+    },
+  });
   return [
     img("compact", "Compact: good quality at a very small size (max side 1080, ≤ 30 KB)", 1080, { mode: "budget", maxBytes: 30720, qMax: 55, qMin: 25, downscaleStep: 0.85, minSide: 480 }, std, { sigma: 0.6, m1: 0.5, m2: 1.5 }),
     img("balanced", "Balanced: the golden middle (max side 1440, SSIM ≥ 0.975)", 1440, { mode: "ssim", target: 0.975, qMin: 35, qMax: 65 }, std, null),
@@ -189,6 +211,10 @@ export function modePresets(projectId: string, createdAt: string): Preset[] {
     vid("quality", "Quality: 1080p H.264 CRF 20, ≤ 5 Mbit/s, AAC 160k stereo", { maxWidth: 1920, crf: 20, maxrate: "5000k", bufsize: "10000k" }, { bitrate: "160k", channels: 2, sampleRate: 48000 }),
     doc("compact", "Compact: PDF images re-encoded at 110 dpi / JPEG 60, linearized; thumbnail ≤ 12 KB", { strategy: "downsample", imageDpi: 110, jpegQuality: 60, linearize: true, minSavingsPercent: 5 }, { enabled: true, maxSide: 480, maxBytes: 12288 }),
     doc("balanced", "Balanced: PDF images at 150 dpi / JPEG 75, linearized; thumbnail ≤ 20 KB", { strategy: "downsample", imageDpi: 150, jpegQuality: 75, linearize: true, minSavingsPercent: 5 }, { enabled: true, maxSide: 640, maxBytes: 20480 }),
+    aud("audio-compact", "Compact: the smallest audio that still sounds good", "48k"),
+    aud("audio-balanced", "Balanced: the golden middle", "96k"),
+    aud("audio-quality", "Quality: transparent audio", "160k"),
+    aud("audio-voice", "Voice messages and calls", "24k", { channels: "mono", tags: "strip", loudness: { mode: "normalize", targetLufs: -16, truePeakDb: -1.5, lra: 11 }, cover: undefined }),
     doc("quality", "Quality: lossless PDF recompression (no visible change), linearized; thumbnail ≤ 30 KB", { strategy: "lossless", linearize: true, minSavingsPercent: 3 }, { enabled: true, maxSide: 800, maxBytes: 30720 }),
   ];
 }

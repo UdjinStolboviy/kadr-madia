@@ -20,6 +20,8 @@ import type {
   SetModerationRequest,
   Analytics,
   ApiErrorCode,
+  EnablePlatformRequest,
+  PlatformSettings,
   ApiKey,
   Asset,
   AssetFilters,
@@ -391,6 +393,17 @@ export const api = {
     setSettings: (projectId: string, body: Omit<ModerationSettings, "since">) =>
       request<ModerationSettingsResponse>(`/projects/${enc(projectId)}/moderation/settings`, { method: "PUT", body }),
     backlog: (projectId: string) => request<{ queued: number }>(`/projects/${enc(projectId)}/moderation/backlog`, { method: "POST" }),
+  },
+
+  platform: {
+    get: (projectId: string) => request<PlatformSettings>(`/projects/${enc(projectId)}/platform-imports`),
+    enable: (projectId: string, body: EnablePlatformRequest) =>
+      request<PlatformSettings>(`/projects/${enc(projectId)}/platform-imports/enable`, { method: "POST", body }),
+    disable: (projectId: string) => request<PlatformSettings>(`/projects/${enc(projectId)}/platform-imports/disable`, { method: "POST" }),
+    setSettings: (projectId: string, body: { sites: string[]; daily_limit: number }) =>
+      request<PlatformSettings>(`/projects/${enc(projectId)}/platform-imports/settings`, { method: "PUT", body }),
+    takedown: (projectId: string, body: { site: string; id?: string }) =>
+      request<{ assets_deleted: number; transforms_deleted: number }>(`/projects/${enc(projectId)}/platform-imports/takedown`, { method: "POST", body }),
   },
 
   oauth: {

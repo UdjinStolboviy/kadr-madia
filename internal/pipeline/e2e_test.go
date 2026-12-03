@@ -145,7 +145,7 @@ func newEnv(t *testing.T, opts ...func(*pipeline.Config)) *env {
 	set := metrics.NewSet()
 	eng := fakeimage.New()
 	pcfg := pipeline.Config{
-		Store: store, Queue: q, Engine: eng, Video: videoEngine(), File: file.New(file.Config{}), MultipartThreshold: 8 << 20, PartSize: 5 << 20, EdgeBaseURL: "https://media.example.com", Fetcher: &importer.Fetcher{AllowAnyPort: true, AllowAddr: func(netip.Addr) bool { return true }}, Keyring: kr, Logger: log, Metrics: set, TmpDir: t.TempDir(), Now: clk.Now,
+		Store: store, Queue: q, Engine: eng, Video: videoEngine(), Audio: audioEngine(), File: file.New(file.Config{}), MultipartThreshold: 8 << 20, PartSize: 5 << 20, EdgeBaseURL: "https://media.example.com", Fetcher: &importer.Fetcher{AllowAnyPort: true, AllowAddr: func(netip.Addr) bool { return true }}, Keyring: kr, Logger: log, Metrics: set, TmpDir: t.TempDir(), Now: clk.Now,
 		NewDriver: func(c storage.Config) (storage.Driver, error) {
 			d, err := storage.NewS3(c)
 			if err != nil {
@@ -159,7 +159,7 @@ func newEnv(t *testing.T, opts ...func(*pipeline.Config)) *env {
 		o(&pcfg)
 	}
 	svc := pipeline.New(pcfg)
-	runner := queue.NewRunner(q, queue.RunnerConfig{Pools: map[string]int{queue.PoolImage: 2, queue.PoolVideo: 1, queue.PoolFile: 1, queue.PoolMaintenance: 1},
+	runner := queue.NewRunner(q, queue.RunnerConfig{Pools: map[string]int{queue.PoolImage: 2, queue.PoolVideo: 1, queue.PoolFile: 1, queue.PoolAudio: 1, queue.PoolPlatform: 1, queue.PoolMaintenance: 1},
 		Logger: log, Metrics: set, PollInterval: 10 * time.Millisecond})
 	svc.Register(runner)
 	runner.Start(ctx)

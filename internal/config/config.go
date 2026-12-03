@@ -24,35 +24,38 @@ const MinPepperLen = 32
 
 // Config is the fully resolved runtime configuration.
 type Config struct {
-	PublicAddr      string // /v1, /metrics — LAN only
-	AdminAddr       string // /admin + embedded UI
-	DeliveryAddr    string // KADR_DELIVERY_ADDR — signed private delivery (origin mode); empty disables it
-	DeliveryStreams int    // KADR_DELIVERY_MAX_STREAMS — concurrent delivery responses (default 64)
-	DeliveryCDNTTL  int    // KADR_DELIVERY_CDN_MAX_AGE — seconds Cloudflare may cache a signed response (0 = off)
-	DBPath          string
-	TmpDir          string
-	MasterKeyFile   string
-	APIKeyPepper    []byte
-	PoolImage       int
-	PoolVideo       int
-	PoolFile        int
-	VideoAV1LP      int      // KADR_VIDEO_AV1_LP: SVT-AV1 level of parallelism (0 = auto); lower uses less memory
-	VideoHW         string   // auto | vaapi | off
-	TelegramToken   string   // KADR_TELEGRAM_BOT_TOKEN (alerts)
-	TelegramChatID  string   // KADR_TELEGRAM_CHAT_ID
-	EdgeBaseURL     string   // https://media.example.com — private delivery host (kadr-edge)
-	CFAccountID     string   // KADR_CF_ACCOUNT_ID
-	CFAPIToken      string   // KADR_CF_API_TOKEN
-	CFWorkerName    string   // KADR_CF_WORKER_NAME (default kadr-edge)
-	WebAuthnRPID    string   // KADR_WEBAUTHN_RP_ID (default localhost in dev; empty disables passkeys)
-	WebAuthnOrigins []string // KADR_WEBAUTHN_ORIGINS, comma separated
-	AdminPublicURL  string   // KADR_ADMIN_PUBLIC_URL — external admin URL (MCP endpoint, OAuth issuer, notification links)
-	CFAccessTeam    string   // KADR_CF_ACCESS_TEAM_DOMAIN — e.g. myteam.cloudflareaccess.com; enables Access JWT checks
-	CFAccessAUD     []string // KADR_CF_ACCESS_AUD — Application Audience tag(s), comma separated
-	CFAccessExempt  []string // KADR_CF_ACCESS_EXEMPT — path prefixes served without an Access token
-	AnthropicAPIKey string   // ANTHROPIC_API_KEY — enables AI moderation and scheduled agent runs
-	AIModel                 string   // KADR_AI_MODEL (default claude-opus-5-5)
-	AIClassifierURL         string   // KADR_AI_CLASSIFIER_URL — external moderation classifier (instead of Claude)
+	PublicAddr              string // /v1, /metrics — LAN only
+	AdminAddr               string // /admin + embedded UI
+	DeliveryAddr            string // KADR_DELIVERY_ADDR — signed private delivery (origin mode); empty disables it
+	DeliveryStreams         int    // KADR_DELIVERY_MAX_STREAMS — concurrent delivery responses (default 64)
+	DeliveryCDNTTL          int    // KADR_DELIVERY_CDN_MAX_AGE — seconds Cloudflare may cache a signed response (0 = off)
+	DBPath                  string
+	TmpDir                  string
+	MasterKeyFile           string
+	APIKeyPepper            []byte
+	PoolImage               int
+	PoolVideo               int
+	PoolFile                int
+	PoolAudio               int
+	PoolPlatform            int           // KADR_PLATFORM_CONCURRENCY: parallel yt-dlp downloads (default 1)
+	YtDlpBin                string        // KADR_YTDLP_BIN (default /opt/kadr/bin/yt-dlp when present, else yt-dlp from PATH)
+	VideoAV1LP              int           // KADR_VIDEO_AV1_LP: SVT-AV1 level of parallelism (0 = auto); lower uses less memory
+	VideoHW                 string        // auto | vaapi | off
+	TelegramToken           string        // KADR_TELEGRAM_BOT_TOKEN (alerts)
+	TelegramChatID          string        // KADR_TELEGRAM_CHAT_ID
+	EdgeBaseURL             string        // https://media.example.com — private delivery host (kadr-edge)
+	CFAccountID             string        // KADR_CF_ACCOUNT_ID
+	CFAPIToken              string        // KADR_CF_API_TOKEN
+	CFWorkerName            string        // KADR_CF_WORKER_NAME (default kadr-edge)
+	WebAuthnRPID            string        // KADR_WEBAUTHN_RP_ID (default localhost in dev; empty disables passkeys)
+	WebAuthnOrigins         []string      // KADR_WEBAUTHN_ORIGINS, comma separated
+	AdminPublicURL          string        // KADR_ADMIN_PUBLIC_URL — external admin URL (MCP endpoint, OAuth issuer, notification links)
+	CFAccessTeam            string        // KADR_CF_ACCESS_TEAM_DOMAIN — e.g. myteam.cloudflareaccess.com; enables Access JWT checks
+	CFAccessAUD             []string      // KADR_CF_ACCESS_AUD — Application Audience tag(s), comma separated
+	CFAccessExempt          []string      // KADR_CF_ACCESS_EXEMPT — path prefixes served without an Access token
+	AnthropicAPIKey         string        // ANTHROPIC_API_KEY — enables AI moderation and scheduled agent runs
+	AIModel                 string        // KADR_AI_MODEL (default claude-opus-5-5)
+	AIClassifierURL         string        // KADR_AI_CLASSIFIER_URL — external moderation classifier (instead of Claude)
 	MultipartThresholdBytes int64         // KADR_MULTIPART_THRESHOLD_MB (default 16 MiB, range 5–5120)
 	MultipartPartSizeBytes  int64         // KADR_MULTIPART_PART_SIZE_MB (default 8 MiB, range 5–512)
 	MultipartSessionTTL     time.Duration // KADR_MULTIPART_SESSION_HOURS (default 24h, range 1–168)
@@ -141,6 +144,13 @@ func Load(getenv Getenv) (*Config, error) {
 	if c.PoolFile, err = intEnv(getenv, "KADR_POOL_FILE", 1); err != nil {
 		return nil, err
 	}
+	if c.PoolAudio, err = intEnv(getenv, "KADR_POOL_AUDIO", 2); err != nil {
+		return nil, err
+	}
+	if c.PoolPlatform, err = intEnv(getenv, "KADR_PLATFORM_CONCURRENCY", 1); err != nil {
+		return nil, err
+	}
+	c.YtDlpBin = getenv("KADR_YTDLP_BIN")
 	if c.DeliveryStreams, err = intEnv(getenv, "KADR_DELIVERY_MAX_STREAMS", 64); err != nil || c.DeliveryStreams < 1 || c.DeliveryStreams > 10000 {
 		if err == nil {
 			err = fmt.Errorf("KADR_DELIVERY_MAX_STREAMS must be 1–10000")

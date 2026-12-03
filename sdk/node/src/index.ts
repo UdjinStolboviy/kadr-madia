@@ -1,5 +1,5 @@
 export { Kadr, MAX_SERVER_UPLOAD_BYTES } from "./client.js";
-export type { KadrOptions, UploadFile, Uploads, Assets, Presets, Namespaces } from "./client.js";
+export type { KadrOptions, UploadFile, Uploads, Assets, Presets, Namespaces, Transforms } from "./client.js";
 export {
   KadrError,
   KadrNetworkError,

@@ -36,6 +36,7 @@ Commands:
   admin create --email EMAIL  create an administrator (password prompted, or --password-stdin)
   preset enable-text [--project SLUG]
                               enable text extraction (text.json) on file presets
+  yt-dlp update [--bin PATH]  replace the pinned yt-dlp with the latest release (checksum-verified)
   doctor                      check external tools, directories, database and keys
   restore-drill [--config F | --replica URL] [--keep]
                               restore the newest Litestream replica to a scratch dir and verify it
@@ -72,6 +73,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		err = cmdAdmin(ctx, args[1:], stdin, stdout, stderr)
 	case "preset":
 		err = cmdPreset(ctx, args[1:], stdout, stderr)
+	case "yt-dlp":
+		err = cmdYtDlp(ctx, args[1:], stdout, stderr)
 	case "doctor":
 		var ok bool
 		ok, err = cmdDoctor(ctx, args[1:], stdout)

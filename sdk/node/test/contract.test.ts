@@ -44,6 +44,10 @@ describe("generated contract", () => {
       | "/v1/signed-urls"
       | "/v1/imports/url"
       | "/v1/imports/cloud"
+      | "/v1/transforms"
+      | "/v1/transforms/{transform_id}"
+      | "/v1/transforms/{transform_id}/content"
+      | "/v1/transforms/{transform_id}/keep"
       | "/v1/presets"
       | "/v1/presets/{slug}"
       | "/v1/namespaces/{namespace}/usage"
@@ -61,6 +65,8 @@ describe("generated contract", () => {
       | "upload.expired"
       | "quota.warning"
       | "quota.exceeded"
+      | "transform.ready"
+      | "transform.failed"
       | "webhook.test"
     >();
     expectTypeOf<Extract<WebhookEvent, { type: "asset.failed" }>["data"]["error"]["code"]>().toEqualTypeOf<

@@ -105,7 +105,7 @@ func (s *Server) handlePutModerationSettings(w http.ResponseWriter, r *http.Requ
 	}
 	kinds := []string{}
 	for _, k := range in.Kinds {
-		if !slices.Contains([]string{"image", "video", "file"}, k) {
+		if !slices.Contains([]string{"image", "video", "file", "audio"}, k) {
 			errs["kinds"] = "image, video or file"
 		} else if !slices.Contains(kinds, k) {
 			kinds = append(kinds, k)

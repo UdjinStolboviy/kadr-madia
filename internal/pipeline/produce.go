@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/UdjinStolboviy/kadr-madia/internal/engine/audio"
 	"github.com/UdjinStolboviy/kadr-madia/internal/engine/file"
 	"github.com/UdjinStolboviy/kadr-madia/internal/engine/image"
 	"github.com/UdjinStolboviy/kadr-madia/internal/engine/video"
@@ -29,6 +31,7 @@ type produced struct {
 	srcContentType string
 	retainOrigin   bool
 	hls            *video.HLSOutput // optional HLS package (video presets with hls=true)
+	audioJSON      []byte           // analysis document of audio blobs (blobs.audio_json)
 }
 
 type producedFile struct {
@@ -40,6 +43,7 @@ type producedFile struct {
 	overBudget         bool
 	disposition        string // Content-Disposition stored with the object
 	encoder            string // video: h264_vaapi | libx264
+	codec              string // audio: opus | aac | flac | mp3 | vorbis
 }
 
 func (s *Service) produceImage(ctx context.Context, pc *processCtx, srcPath, outDir string) (*produced, error) {
@@ -277,4 +281,148 @@ func contentDispositionFor(name, format string) string {
 		}
 	}
 	return fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`, ascii.String(), url.PathEscape(base))
+}
+
+// ───────────── audio ─────────────
+
+// coverParams builds the image preset that compresses the cover art
+// extracted from audio tags.
+func coverParams(a preset.AudioParams) preset.ImageParams {
+	c := a.Cover
+	side, max := 512, 20<<10
+	var formats []string
+	if c != nil {
+		if c.MaxSide > 0 {
+			side = c.MaxSide
+		}
+		if c.MaxBytes > 0 {
+			max = c.MaxBytes
+		}
+		formats = c.Formats
+	}
+	return preset.ImageParams{
+		Kind:        "image",
+		Resize:      preset.Resize{MaxWidth: side, MaxHeight: side, Fit: "inside"},
+		Outputs:     preset.DerivedOutputs("cover", formats),
+		Quality:     preset.Quality{Mode: "budget", MaxBytes: max, QMax: 60, QMin: 25, DownscaleStep: 0.85, MinSide: 160},
+		Placeholder: preset.Placeholder{ThumbHash: true, DominantColor: true},
+		Limits:      preset.ImageLimits{MaxInputBytes: 64 << 20, MaxInputPixels: 40_000_000, Accept: []string{"png"}},
+	}
+}
+
+func (s *Service) produceAudio(ctx context.Context, pc *processCtx, srcPath, outDir string) (*produced, error) {
+	if s.audio == nil {
+		return nil, &jobError{code: audio.CodeEngineFailure, detail: "audio engine is not configured"}
+	}
+	info, err := s.audio.Probe(ctx, srcPath, pc.aparams.Limits)
+	if err != nil {
+		return nil, classifyEngineError(err)
+	}
+	report := func(pct int) {
+		if pc.job.WorkerID != nil {
+			if err := s.store.SetJobProgress(ctx, pc.job.ID, *pc.job.WorkerID, pct); err != nil {
+				s.log.Debug("record job progress", "job_id", pc.job.ID, "err", err)
+			}
+		}
+	}
+	started := time.Now()
+	ao, err := s.audio.Process(ctx, info, pc.aparams, outDir, report)
+	if err != nil {
+		return nil, classifyEngineError(err)
+	}
+	s.log.Debug("audio processed", "job_id", pc.job.ID, "decision", ao.Analysis.Decision, "ms", time.Since(started).Milliseconds())
+	p := &produced{cpuMillis: ao.CPUMillis, durationMs: ao.DurationMs, srcFormat: audioSourceExt(info), srcContentType: audioSourceMIME(info),
+		retainOrigin: pc.aparams.RetainOrigin}
+	for _, r := range ao.Renditions {
+		p.files = append(p.files, producedFile{name: r.Name, format: r.Format, path: r.Path, bytes: r.Bytes, bitrate: r.Bitrate,
+			encoder: r.Encoder, codec: r.Codec})
+	}
+	if ao.WaveformPath != "" {
+		if st, err := os.Stat(ao.WaveformPath); err == nil && st.Size() > 0 {
+			p.files = append(p.files, producedFile{name: "waveform", format: "json", path: ao.WaveformPath, bytes: st.Size()})
+		}
+	}
+	if ao.CoverPath != "" && pc.aparams.Cover != nil {
+		cdir := filepath.Join(outDir, "cover")
+		if err := os.MkdirAll(cdir, 0o750); err != nil {
+			return nil, err
+		}
+		cp := coverParams(pc.aparams)
+		cinfo, err := s.engine.Probe(ctx, ao.CoverPath, cp.Limits)
+		if err == nil {
+			var co *image.Output
+			if co, err = s.engine.Process(ctx, cinfo, cp, cdir); err == nil {
+				p.thumbHash, p.dominantColor, p.cpuMillis = co.ThumbHash, co.DominantColor, p.cpuMillis+co.CPUMillis
+				for _, r := range co.Renditions {
+					p.files = append(p.files, producedFile{name: r.Name, format: r.Format, path: r.Path, bytes: r.Bytes,
+						width: r.Width, height: r.Height, quality: r.Quality, overBudget: r.OverBudget})
+				}
+			}
+		}
+		if err != nil && ctx.Err() != nil {
+			return nil, ctx.Err()
+		} // a cover that cannot be compressed is skipped; the audio itself is stored
+	}
+	if p.audioJSON, err = json.Marshal(ao.Analysis); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func audioSourceExt(i audio.SourceInfo) string {
+	switch i.Codec {
+	case "mp3":
+		return "mp3"
+	case "aac", "alac":
+		return "m4a"
+	case "opus", "vorbis":
+		return "ogg"
+	case "flac":
+		return "flac"
+	}
+	switch {
+	case contains(i.Container, "wav"):
+		return "wav"
+	case contains(i.Container, "aiff"):
+		return "aiff"
+	case contains(i.Container, "matroska"), contains(i.Container, "webm"):
+		return "mka"
+	case contains(i.Container, "mov"):
+		return "m4a"
+	}
+	return "bin"
+}
+
+func audioSourceMIME(i audio.SourceInfo) string {
+	switch audioSourceExt(i) {
+	case "mp3":
+		return "audio/mpeg"
+	case "m4a":
+		return "audio/mp4"
+	case "ogg":
+		return "audio/ogg"
+	case "flac":
+		return "audio/flac"
+	case "wav":
+		return "audio/wav"
+	case "aiff":
+		return "audio/aiff"
+	case "mka":
+		return "audio/x-matroska"
+	}
+	return "application/octet-stream"
+}
+
+func videoSecOf(kind string, durationMs int64) int64 {
+	if kind == "audio" {
+		return 0
+	}
+	return durationMs / 1000
+}
+
+func audioSecOf(kind string, durationMs int64) int64 {
+	if kind != "audio" {
+		return 0
+	}
+	return durationMs / 1000
 }

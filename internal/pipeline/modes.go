@@ -9,7 +9,8 @@ import (
 )
 
 // EnsureModePresets adds the compression-mode presets (image-compact …
-// video-quality) to projects created before modes existed. Existing presets,
+// audio-quality) and the audio purpose presets (audio-voice, audio-podcast,
+// audio-music, audio-lossless) to projects created before they existed. Existing presets,
 // edited or not, are never touched. It returns the number of presets created.
 func (s *Service) EnsureModePresets(ctx context.Context) (int, error) {
 	projects, err := s.store.ListProjects(ctx)
@@ -18,7 +19,7 @@ func (s *Service) EnsureModePresets(ctx context.Context) (int, error) {
 	}
 	n := 0
 	for _, p := range projects {
-		for _, dp := range preset.ModePresets() {
+		for _, dp := range append(preset.ModePresets(), preset.AudioPurposePresets()...) {
 			if _, err := s.store.GetPresetBySlug(ctx, p.ID, dp.Slug); err == nil {
 				continue
 			} else if !errors.Is(err, db.ErrNotFound) {

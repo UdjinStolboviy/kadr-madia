@@ -4,6 +4,7 @@ React components for **Kadr** assets. `react` (>= 18) is a peer dependency.
 
 - `<KadrImage>`: `<picture>` with the stored formats as sources (AVIF; WebP too when the preset stores it), `width`/`height` and an `aspect-ratio` wrapper (no layout shift), lazy loading, and a ThumbHash placeholder decoded to a PNG data URL and blurred until the image loads
 - `<KadrVideo>`: `<video>` with mp4 sources and a poster; falls back to the ThumbHash as the poster
+- `<KadrAudio>`: `<audio>` with the renditions smallest first (Opus, then AAC, FLAC, MP3); each `<source>` carries its codec so browsers skip what they cannot decode. `planAudio()` also returns the cover image URL
 - A small dependency-free ThumbHash decoder (port of the reference algorithm; reads the base64 hash from `asset.placeholder.thumbhash`)
 - Works with SSR (no canvas, no effects needed to render the placeholder)
 
@@ -12,11 +13,12 @@ Not published yet (`"private": true`); use it from this repository.
 ## Usage
 
 ```tsx
-import { KadrImage, KadrVideo } from "@kadr/react";
+import { KadrAudio, KadrImage, KadrVideo } from "@kadr/react";
 
 <KadrImage asset={asset} alt="Front of the receipt" sizes="(max-width: 640px) 100vw, 400px" />
 <KadrImage asset={hero} alt="" priority />          // eager + fetchpriority=high
 <KadrVideo asset={clip} controls />
+<KadrAudio asset={episode} />                        // Opus first, controls on by default
 ```
 
 `asset` is the object your backend returns (`asset` from the API, either the

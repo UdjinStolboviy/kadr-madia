@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/UdjinStolboviy/kadr-madia/internal/db"
+	"github.com/UdjinStolboviy/kadr-madia/internal/engine/audio"
 	"github.com/UdjinStolboviy/kadr-madia/internal/engine/file"
 	"github.com/UdjinStolboviy/kadr-madia/internal/preset"
 	"github.com/UdjinStolboviy/kadr-madia/internal/queue"
@@ -33,8 +34,10 @@ func ValidNamespace(ns string) bool { return namespaceRe.MatchString(ns) }
 
 // CreateUploadInput is the body of POST /v1/uploads.
 type CreateUploadInput struct {
-	Preset      string          `json:"preset"`
-	Mode        string          `json:"mode"` // compact | balanced | quality (instead of preset)
+	Preset string `json:"preset"`
+	Mode   string `json:"mode"` // compact | balanced | quality (instead of preset)
+	// Kind forces the kind of the mode preset: image | video | audio | file (e.g. audio from a video file).
+	Kind        string          `json:"kind,omitempty"`
 	Namespace   string          `json:"namespace"`
 	Visibility  string          `json:"visibility"`
 	Filename    string          `json:"filename"`
@@ -58,13 +61,14 @@ type common struct {
 	params   preset.ImageParams
 	vparams  preset.VideoParams
 	fparams  preset.FileParams
+	aparams  preset.AudioParams
 	ns       string
 	vis      string
 	filename *string
 	metadata json.RawMessage
 }
 
-func (s *Service) validateCommon(ctx context.Context, projectID, presetSlug, mode, hint, ns, vis, filename string, metadata json.RawMessage, errs map[string]string) (*common, error) {
+func (s *Service) validateCommon(ctx context.Context, projectID, presetSlug, mode, kindOverride, hint, ns, vis, filename string, metadata json.RawMessage, errs map[string]string) (*common, error) {
 	c := &common{ns: strings.TrimSpace(ns), vis: strings.TrimSpace(vis)}
 	if !ValidNamespace(c.ns) {
 		errs["namespace"] = "required; 1–128 characters of [A-Za-z0-9._:@-], starting with a letter or digit"
@@ -107,6 +111,13 @@ func (s *Service) validateCommon(ctx context.Context, projectID, presetSlug, mod
 			return c, nil
 		}
 		kind := kindFromHint(hint)
+		if ko := strings.TrimSpace(kindOverride); ko != "" {
+			if ko != "image" && ko != "video" && ko != "audio" && ko != "file" {
+				errs["kind"] = "must be image, video, audio or file"
+				return c, nil
+			}
+			kind = ko
+		}
 		if kind == "" {
 			errs["preset"] = "required: the file type could not be determined, send preset or a content type"
 			return c, nil
@@ -128,6 +139,8 @@ func (s *Service) validateCommon(ctx context.Context, projectID, presetSlug, mod
 		err = json.Unmarshal(p.Params, &c.vparams)
 	case "file":
 		err = json.Unmarshal(p.Params, &c.fparams)
+	case "audio":
+		err = json.Unmarshal(p.Params, &c.aparams)
 	default:
 		return nil, apiErr(http.StatusUnsupportedMediaType, CodeUnsupportedMedia, "preset %q has unsupported kind %q", p.Slug, p.Kind)
 	}
@@ -162,7 +175,7 @@ func normalizeMetadata(raw json.RawMessage) (json.RawMessage, string) {
 // PUT. When sha256 matches a ready blob it returns a new ready asset instead.
 func (s *Service) CreateUpload(ctx context.Context, projectID string, in CreateUploadInput) (*CreateUploadResult, error) {
 	errs := map[string]string{}
-	c, err := s.validateCommon(ctx, projectID, in.Preset, in.Mode, in.ContentType+" "+in.Filename, in.Namespace, in.Visibility, in.Filename, in.Metadata, errs)
+	c, err := s.validateCommon(ctx, projectID, in.Preset, in.Mode, in.Kind, in.ContentType+" "+in.Filename, in.Namespace, in.Visibility, in.Filename, in.Metadata, errs)
 	if err != nil {
 		return nil, err
 	}
@@ -482,6 +495,7 @@ func (s *Service) AbortUpload(ctx context.Context, projectID, uploadID string) e
 type ServerUploadInput struct {
 	Preset      string
 	Mode        string
+	Kind        string
 	Namespace   string
 	Visibility  string
 	Metadata    json.RawMessage
@@ -530,7 +544,7 @@ func (s *Service) StageServerUpload(r io.Reader) (*Staged, error) {
 // upload and waits up to wait. The caller must Discard st afterwards.
 func (s *Service) CreateServerAsset(ctx context.Context, projectID string, in ServerUploadInput, st *Staged, wait time.Duration) (*AssetView, error) {
 	errs := map[string]string{}
-	c, err := s.validateCommon(ctx, projectID, in.Preset, in.Mode, in.ContentType+" "+in.Filename, in.Namespace, in.Visibility, in.Filename, in.Metadata, errs)
+	c, err := s.validateCommon(ctx, projectID, in.Preset, in.Mode, in.Kind, in.ContentType+" "+in.Filename, in.Namespace, in.Visibility, in.Filename, in.Metadata, errs)
 	if err != nil {
 		return nil, err
 	}
@@ -678,6 +692,8 @@ func jobKindFor(kind string) string {
 		return JobProcessVideo
 	case "file":
 		return JobProcessFile
+	case "audio":
+		return JobProcessAudio
 	}
 	return JobProcessImage
 }
@@ -688,12 +704,14 @@ func poolFor(kind string) string {
 		return queue.PoolVideo
 	case "file":
 		return queue.PoolFile
+	case "audio":
+		return queue.PoolAudio
 	}
 	return queue.PoolImage
 }
 
 func (c *common) maxPutBytes() int64 {
-	if c.kind == "video" || c.kind == "file" {
+	if c.kind == "video" || c.kind == "file" || c.kind == "audio" {
 		return MaxVideoPutBytes
 	}
 	return MaxPutBytes
@@ -705,6 +723,8 @@ func (c *common) maxInputBytes() int64 {
 		return c.vparams.Limits.MaxInputBytes
 	case "file":
 		return c.fparams.Limits.MaxInputBytes
+	case "audio":
+		return c.aparams.Limits.MaxInputBytes
 	}
 	return c.params.Limits.MaxInputBytes
 }
@@ -717,6 +737,16 @@ func (c *common) acceptsContentType(ct string) bool {
 		// The declared type only has to be plausible: the engine decides by content.
 		f := file.FormatForContentType(ct)
 		return ct == "application/octet-stream" || (f != "" && slices.Contains(c.fparams.Limits.Accept, f))
+	case "audio":
+		// Plausibility only: the engine decides by content. Video containers
+		// are accepted when the preset lists one (the audio track is extracted).
+		if ct == "application/octet-stream" {
+			return true
+		}
+		if strings.HasPrefix(ct, "video/") {
+			return slices.ContainsFunc(c.aparams.Limits.Accept, func(f string) bool { return f == "mp4" || f == "mov" || f == "webm" || f == "mkv" })
+		}
+		return slices.ContainsFunc(audio.FormatsForContentType(ct), func(f string) bool { return slices.Contains(c.aparams.Limits.Accept, f) })
 	}
 	return acceptsContentType(c.params.Limits.Accept, ct)
 }
@@ -727,6 +757,8 @@ func (c *common) acceptedDesc() string {
 		return "accepted: video/*"
 	case "file":
 		return "accepted documents: " + strings.Join(c.fparams.Limits.Accept, ", ")
+	case "audio":
+		return "accepted audio: " + strings.Join(c.aparams.Limits.Accept, ", ")
 	}
 	return "accepted formats: " + strings.Join(c.params.Limits.Accept, ", ")
 }
@@ -985,6 +1017,8 @@ var extKinds = map[string]string{
 	"gif": "image", "tif": "image", "tiff": "image",
 	"pdf": "file", "docx": "file", "xlsx": "file", "pptx": "file", "odt": "file", "ods": "file", "odp": "file",
 	"rtf": "file", "txt": "file", "csv": "file",
+	"mp3": "audio", "m4a": "audio", "aac": "audio", "ogg": "audio", "oga": "audio", "opus": "audio", "flac": "audio",
+	"wav": "audio", "aiff": "audio", "aif": "audio", "caf": "audio", "amr": "audio", "wma": "audio", "mka": "audio",
 	"mp4": "video", "mov": "video", "m4v": "video", "webm": "video", "mkv": "video", "avi": "video", "mpg": "video", "mpeg": "video", "3gp": "video",
 }
 
@@ -997,6 +1031,8 @@ func kindFromHint(hint string) string {
 			return "image"
 		case strings.HasPrefix(f, "video/"):
 			return "video"
+		case strings.HasPrefix(f, "audio/"):
+			return "audio"
 		case file.FormatForContentType(f) != "":
 			return "file"
 		}

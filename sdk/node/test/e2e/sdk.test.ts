@@ -24,6 +24,8 @@ const ALL_SCOPES = [
   "urls:sign",
   "namespaces:admin",
   "imports:write",
+  "transforms:read",
+  "transforms:write",
 ];
 
 /**

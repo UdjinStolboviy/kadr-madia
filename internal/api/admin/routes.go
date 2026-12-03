@@ -198,6 +198,13 @@ func apiRoutes() []route {
 		{"POST", "/agent-runs", access.AgentsManage, scopeNone, nil, h((*Server).handleCreateRun)},
 		{"GET", "/agent-runs/{run_id}", access.AgentsView, scopeNone, nil, h((*Server).handleGetRun)},
 
+		// Platform imports (yt-dlp): owner opt-in, ADR 0021.
+		{"GET", "/projects/{id}/platform-imports", access.ProjectsRead, scopeProject, nil, h((*Server).handleGetPlatform)},
+		{"POST", "/projects/{id}/platform-imports/enable", access.PlatformManage, scopeProject, nil, h((*Server).handleEnablePlatform)},
+		{"POST", "/projects/{id}/platform-imports/disable", access.PlatformManage, scopeProject, nil, h((*Server).handleDisablePlatform)},
+		{"PUT", "/projects/{id}/platform-imports/settings", access.PlatformManage, scopeProject, nil, h((*Server).handlePlatformSettings)},
+		{"POST", "/projects/{id}/platform-imports/takedown", access.AssetsDelete, scopeProject, nil, h((*Server).handlePlatformTakedown)},
+
 		// OAuth consent (MCP clients such as claude.ai connectors).
 		{"GET", "/oauth/grants/{grant_id}", access.AgentsManage, scopeNone, nil, h((*Server).handleGetGrant)},
 		{"POST", "/oauth/grants/{grant_id}/approve", access.AgentsManage, scopeNone, nil, h((*Server).handleApproveGrant)},

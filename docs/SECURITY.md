@@ -82,6 +82,12 @@ CapabilityBoundingSet=
 5. Each job gets its own directory `/var/lib/kadr/tmp/<job_id>/`, removed in a `defer`; the sweeper cleans leftovers at startup.
 6. Process timeouts: photo 30 s, video `duration × 4 + 60 s`.
 
+### 5a. Audio, transient transforms and platform downloads (M6)
+
+- **ffmpeg** reads untrusted audio with `-protocol_whitelist file,pipe` and a format whitelist, so a crafted playlist or `concat` file cannot reach the network or other files; container tags are copied only from a fixed whitelist (no comments, no free text beyond title/artist/album/genre/composer).
+- **Transient transforms** use the same SSRF-safe fetcher as URL imports, stream to a temporary file with a size limit (never into memory), keep results in the private bucket under `transient/` and hand them out only as short-lived presigned URLs straight from R2 (Kadr is not on the read path). Per project: 8 unfinished transforms and 2 GiB of results.
+- **Platform downloads (yt-dlp, ADR-0021)** are off by default and need three switches: yt-dlp installed, an owner's confirmation in the admin console (versioned warning, two checkboxes, typed slug, password and TOTP; stored with admin and IP, audited) and the `imports:platform` key scope. `platform:manage` is not grantable to agents. yt-dlp runs without a shell and with a minimal environment, `--ignore-config`, no plugins, no cookies, no `--exec`, an extractor allowlist without `generic`, and only through a per-job loopback CONNECT proxy that applies the address policy of the SSRF fetcher (private, loopback, link-local and metadata addresses refused; ports 80/443 only; token-protected). Live streams, playlists, DRM and non-public media are refused before downloading. Per-site backoff, a daily limit and a takedown action (delete everything from a source) are part of the feature.
+
 ## 6. Privacy and compliance
 
 - **GDPR / right to erasure:** `DELETE /v1/namespaces/{ns}` and `DELETE /v1/assets/{id}`; physical deletion from R2 via GC (SLA ≤ 24 h), confirmed by an event.

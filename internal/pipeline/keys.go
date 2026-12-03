@@ -42,9 +42,14 @@ func originalKey(projectSlug string, b *db.Blob, ext string) string {
 //
 //	main-1080x720.avif    images, posters (poster-640x360.avif), thumbnails
 //	main-720p-av1.mp4     video: height and codec
+//	main-opus-96k.webm    audio: codec and bitrate (main-flac.flac when lossless)
 //	main.pdf              documents and anything without dimensions
 func renditionFile(r producedFile) string {
 	switch {
+	case r.codec != "" && r.bitrate > 0 && r.codec != "flac":
+		return fmt.Sprintf("%s-%s-%dk.%s", r.name, r.codec, (r.bitrate+500)/1000, r.format)
+	case r.codec != "":
+		return fmt.Sprintf("%s-%s.%s", r.name, r.codec, r.format)
 	case r.format == "mp4" && r.height > 0:
 		return fmt.Sprintf("%s-%dp-%s.mp4", r.name, r.height, codecLabel(r.encoder))
 	case r.width > 0 && r.height > 0:

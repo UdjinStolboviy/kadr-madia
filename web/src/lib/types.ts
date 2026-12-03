@@ -119,6 +119,8 @@ export const API_KEY_SCOPES = [
   "urls:sign",
   "namespaces:admin",
   "imports:write",
+  "transforms:read",
+  "transforms:write",
 ] as const;
 
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
@@ -203,7 +205,7 @@ export interface StorageTestResult {
 
 // ---- Presets ----------------------------------------------------------------
 
-export type PresetKind = "image" | "video" | "file";
+export type PresetKind = "image" | "video" | "file" | "audio";
 
 export interface Preset {
   id: string;
@@ -226,7 +228,8 @@ export interface ModeInfo {
   image: Preset;
   video: Preset;
   file?: Preset;
-  customized: { image: boolean; video: boolean; file?: boolean };
+  audio?: Preset;
+  customized: { image: boolean; video: boolean; file?: boolean; audio?: boolean };
 }
 
 export interface ModesResponse {
@@ -334,7 +337,7 @@ export interface JobFilters {
 
 // ---- Assets -----------------------------------------------------------------
 
-export const ASSET_KINDS = ["image", "video", "file"] as const;
+export const ASSET_KINDS = ["image", "video", "file", "audio"] as const;
 export const ASSET_STATUSES = ["processing", "ready", "failed"] as const;
 
 export interface AssetOriginal {
@@ -355,6 +358,11 @@ export interface Rendition {
   url?: string;
   /** Present for private assets. */
   key?: string;
+  /** Audio renditions. */
+  codec?: string;
+  bitrate?: number;
+  channels?: number;
+  sample_rate?: number;
 }
 
 export interface Asset {
@@ -372,6 +380,12 @@ export interface Asset {
   poster: Rendition | null;
   metadata: Record<string, unknown>;
   savings_ratio: number | null;
+  audio?: {
+    decision?: string;
+    loudness?: { integrated_lufs?: number; true_peak_db?: number; lra?: number } | null;
+    tags?: Record<string, string>;
+  };
+  source?: { type: string; url?: string; platform?: { site: string; id?: string; title?: string; uploader?: string; url: string } };
   error?: { code: string; detail?: string };
   created_at: ISODateTime;
   ready_at: ISODateTime | null;
@@ -495,6 +509,9 @@ export const WEBHOOK_EVENTS = [
   "quota.exceeded",
   "namespace.*",
   "namespace.purged",
+  "transform.*",
+  "transform.ready",
+  "transform.failed",
 ] as const;
 
 export interface WebhookEndpoint {
@@ -832,4 +849,29 @@ export interface AgentRun {
   created_at: ISODateTime;
   started_at: ISODateTime | null;
   finished_at: ISODateTime | null;
+}
+
+// ---- Platform imports (yt-dlp, ADR 0021) -------------------------------------
+
+export interface PlatformSettings {
+  installed: boolean;
+  version?: string;
+  enabled: boolean;
+  enabled_at?: ISODateTime;
+  enabled_by?: string;
+  ack_version: number;
+  current_ack_version: number;
+  sites: string[];
+  all_sites: string[];
+  daily_limit: number;
+  downloads_today: number;
+}
+
+export interface EnablePlatformRequest {
+  ack_version: number;
+  ack_terms: boolean;
+  ack_rights: boolean;
+  slug: string;
+  password: string;
+  totp_code?: string;
 }

@@ -129,7 +129,7 @@ func cmdServe(ctx context.Context, args []string, stderr io.Writer) error {
 	imgEngine := newImageEngine(cfg.PoolImage, *fakeEngine, log)
 	playground, _ := imgEngine.(admin.PlaygroundEngine)
 	svc := pipeline.New(pipeline.Config{
-		Store: store, Queue: q, Engine: imgEngine, Video: newVideoEngine(log, cfg.VideoAV1LP), File: newFileEngine(log), EdgeBaseURL: cfg.EdgeBaseURL, Keyring: keyring,
+		Store: store, Queue: q, Engine: imgEngine, Video: newVideoEngine(log, cfg.VideoAV1LP), File: newFileEngine(log), Audio: newAudioEngine(log), Platform: newPlatform(cfg.YtDlpBin), EdgeBaseURL: cfg.EdgeBaseURL, Keyring: keyring,
 		Logger: log, Metrics: set, TmpDir: cfg.TmpDir, Webhooks: dispatcher,
 		MultipartThreshold: cfg.MultipartThresholdBytes, PartSize: cfg.MultipartPartSizeBytes, MultipartSessionTTL: cfg.MultipartSessionTTL,
 	})
@@ -153,7 +153,7 @@ func cmdServe(ctx context.Context, args []string, stderr io.Writer) error {
 		log.Info("alerting enabled", "channel", "telegram")
 	}
 	runner := queue.NewRunner(q, queue.RunnerConfig{
-		Pools: map[string]int{queue.PoolImage: cfg.PoolImage, queue.PoolVideo: cfg.PoolVideo, queue.PoolFile: cfg.PoolFile, queue.PoolMaintenance: 1,
+		Pools: map[string]int{queue.PoolImage: cfg.PoolImage, queue.PoolVideo: cfg.PoolVideo, queue.PoolFile: cfg.PoolFile, queue.PoolAudio: cfg.PoolAudio, queue.PoolPlatform: cfg.PoolPlatform, queue.PoolMaintenance: 1,
 			admin.PoolAI: 2},
 		Logger: log, Metrics: set,
 	})

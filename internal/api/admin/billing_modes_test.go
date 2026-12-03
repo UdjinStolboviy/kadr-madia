@@ -27,7 +27,7 @@ func TestBillingAndModes(t *testing.T) {
 	}
 	r = c.do("GET", "/admin/api/projects/"+pid+"/billing", nil, false)
 	rep := r.json(t)
-	if r.code != 200 || rep["currency"] != "EUR" || rep["total"].(float64) != 5 || len(rep["lines"].([]any)) != 4 {
+	if r.code != 200 || rep["currency"] != "EUR" || rep["total"].(float64) != 5 || len(rep["lines"].([]any)) != 5 {
 		t.Fatalf("billing: %s", r.body)
 	}
 	expectProblem(t, c.do("GET", "/admin/api/projects/"+pid+"/billing?month=2026-13", nil, false), 422, "validation_failed")
@@ -43,7 +43,7 @@ func TestBillingAndModes(t *testing.T) {
 	}
 	for _, m := range modes {
 		mm := m.(map[string]any)
-		if mm["image"].(map[string]any)["slug"] == nil || mm["video"].(map[string]any)["slug"] == nil {
+		if mm["image"].(map[string]any)["slug"] == nil || mm["video"].(map[string]any)["slug"] == nil || mm["audio"].(map[string]any)["slug"] == nil {
 			t.Fatalf("mode without presets: %v", mm)
 		}
 	}
@@ -75,4 +75,62 @@ func TestBillingAndModes(t *testing.T) {
 		t.Fatalf("still flagged after reset: %s", r.body)
 	}
 	expectProblem(t, c.do("POST", "/admin/api/projects/"+pid+"/presets/nope-nope/reset", nil, true), 422, "validation_failed")
+}
+
+// Audio presets are validated like the others and can be edited and reset.
+func TestAudioPresetsAdmin(t *testing.T) {
+	e := newEnv(t, nil)
+	c := &client{e: e}
+	c.login(t, nil)
+	r := c.do("POST", "/admin/api/projects", map[string]any{"slug": "acme", "name": "Acme"}, true)
+	if r.code != 201 {
+		t.Fatalf("%d %s", r.code, r.body)
+	}
+	pid := r.json(t)["id"].(string)
+
+	r = c.do("GET", "/admin/api/projects/"+pid+"/presets", nil, false)
+	have := map[string]string{}
+	for _, it := range r.json(t)["items"].([]any) {
+		m := it.(map[string]any)
+		have[m["slug"].(string)] = m["kind"].(string)
+	}
+	for _, slug := range []string{"audio-compact", "audio-balanced", "audio-quality", "audio-voice", "audio-podcast", "audio-music", "audio-lossless"} {
+		if have[slug] != "audio" {
+			t.Errorf("preset %s kind = %q", slug, have[slug])
+		}
+	}
+
+	r = c.do("GET", "/admin/api/projects/"+pid+"/modes", nil, false)
+	audio := r.json(t)["modes"].([]any)[1].(map[string]any)["audio"].(map[string]any)
+	params := audio["params"].(map[string]any)
+	out := params["outputs"].([]any)[0].(map[string]any)
+	out["bitrate"] = "112k"
+	r = c.do("POST", "/admin/api/projects/"+pid+"/presets/audio-balanced/versions", map[string]any{"params": params}, true)
+	if r.code != 200 || r.json(t)["current_version"].(float64) != 2 {
+		t.Fatalf("edit: %d %s", r.code, r.body)
+	}
+	out["bitrate"] = "900k"
+	expectProblem(t, c.do("POST", "/admin/api/projects/"+pid+"/presets/audio-balanced/versions", map[string]any{"params": params}, true), 422, "validation_failed")
+	out["bitrate"] = "96k"
+	out["codec"] = "mp3"
+	expectProblem(t, c.do("POST", "/admin/api/projects/"+pid+"/presets/audio-balanced/versions", map[string]any{"params": params}, true), 422, "validation_failed")
+
+	r = c.do("GET", "/admin/api/projects/"+pid+"/modes", nil, false)
+	if r.json(t)["modes"].([]any)[1].(map[string]any)["customized"].(map[string]any)["audio"] != true {
+		t.Fatalf("not flagged: %s", r.body)
+	}
+	if r = c.do("POST", "/admin/api/projects/"+pid+"/presets/audio-balanced/reset", nil, true); r.code != 200 {
+		t.Fatalf("reset: %d %s", r.code, r.body)
+	}
+	r = c.do("GET", "/admin/api/projects/"+pid+"/modes", nil, false)
+	if r.json(t)["modes"].([]any)[1].(map[string]any)["customized"].(map[string]any)["audio"] != false {
+		t.Fatalf("still flagged after reset: %s", r.body)
+	}
+
+	// A new audio preset by slug.
+	np := map[string]any{"kind": "audio", "outputs": []any{map[string]any{"name": "main", "codec": "flac"}}}
+	r = c.do("POST", "/admin/api/projects/"+pid+"/presets/my-archive/versions", map[string]any{"params": np, "description": "Mine"}, true)
+	if r.code != 201 || r.json(t)["kind"] != "audio" {
+		t.Fatalf("create: %d %s", r.code, r.body)
+	}
 }

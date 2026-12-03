@@ -182,6 +182,8 @@ export type AssetModeratedEvent = WithId<Camelize<Schemas["AssetModeratedEvent"]
 export type UploadExpiredEvent = WithId<Camelize<Schemas["UploadExpiredEvent"]>>;
 export type QuotaWarningEvent = WithId<Camelize<Schemas["QuotaWarningEvent"]>>;
 export type QuotaExceededEvent = WithId<Camelize<Schemas["QuotaExceededEvent"]>>;
+export type TransformReadyEvent = WithId<Camelize<Schemas["TransformReadyEvent"]>>;
+export type TransformFailedEvent = WithId<Camelize<Schemas["TransformFailedEvent"]>>;
 /** Sent only by the admin console's "Send test" action. */
 export type WebhookTestEvent = WithId<Camelize<Schemas["WebhookTestEvent"]>>;
 
@@ -198,6 +200,8 @@ export type WebhookEvent =
   | UploadExpiredEvent
   | QuotaWarningEvent
   | QuotaExceededEvent
+  | TransformReadyEvent
+  | TransformFailedEvent
   | WebhookTestEvent;
 
 export type WebhookEventType = WebhookEvent["type"];
@@ -235,6 +239,8 @@ export interface SignedUrl {
 interface ImportCommon {
   preset?: string;
   mode?: CompressionMode;
+  /** With `mode`: choose the preset family (image, video, audio, file) when the source does not reveal it. */
+  kind?: AssetKind;
   namespace: string;
   visibility: "public" | "private";
   filename?: string;
@@ -244,6 +250,11 @@ interface ImportCommon {
 /** Body of `POST /v1/imports/url`. */
 export interface ImportUrlInput extends ImportCommon {
   url: string;
+  /**
+   * Download the page with yt-dlp (YouTube, TikTok, SoundCloud, …). Off unless a
+   * project owner enabled platform downloads; needs the `imports:platform` scope.
+   */
+  platform?: boolean;
 }
 
 /** Body of `POST /v1/imports/cloud`. */
@@ -251,4 +262,39 @@ export interface ImportCloudInput extends ImportCommon {
   connectionId: string;
   /** Drive file id, or a path for OneDrive and Dropbox. */
   fileId: string;
+}
+
+// ---------------------------------------------------------------------------
+// Transient transforms
+// ---------------------------------------------------------------------------
+
+/** A transient transform: fetch a URL, process it, hand the result out, delete it. */
+export type Transform = Camelize<Schemas["Transform"]>;
+
+/** One result file; `url` is present on `transforms.content()` only. */
+export type TransformFile = NonNullable<Transform["files"]>[number];
+
+/** Body of `POST /v1/transforms`. */
+export interface TransformInput {
+  url: string;
+  preset?: string;
+  mode?: CompressionMode;
+  kind?: AssetKind;
+  namespace: string;
+  /** Seconds the result stays available once ready (60–86400, default 3600). */
+  ttl?: number;
+  /** Keep for the 7 day keep window instead of `ttl`. */
+  keep?: boolean;
+  /** Skip the result cache (same URL and preset version). */
+  noCache?: boolean;
+  /** Download the page with yt-dlp (see `ImportUrlInput.platform`). */
+  platform?: boolean;
+  metadata?: Record<string, unknown>;
+}
+
+export interface WaitForTransformOptions {
+  /** Give up after this many milliseconds (default 10 minutes). */
+  timeoutMs?: number;
+  /** Poll interval in milliseconds (default 1000). */
+  intervalMs?: number;
 }

@@ -66,7 +66,7 @@ func (s *Server) handleDeleteAsset(w http.ResponseWriter, r *http.Request) {
 func (s *Server) pipelineError(w http.ResponseWriter, r *http.Request, err error) {
 	var pe *pipeline.Error
 	if errors.As(err, &pe) {
-		httpx.WriteProblem(w, pe.Status, pe.Code, pe.Detail)
+		httpx.WriteProblemErrors(w, pe.Status, pe.Code, pe.Detail, pe.Fields)
 		return
 	}
 	s.internalError(w, r, err)
@@ -80,6 +80,7 @@ type usageDayDTO struct {
 	BytesIn      int64  `json:"bytes_in"`
 	BytesStored  int64  `json:"bytes_stored"`
 	VideoSec     int64  `json:"video_sec"`
+	AudioSec     int64  `json:"audio_sec"`
 	CPUMillis    int64  `json:"cpu_ms"`
 	DedupHits    int64  `json:"dedup_hits"`
 }
@@ -106,7 +107,7 @@ func (s *Server) handleAnalytics(w http.ResponseWriter, r *http.Request) {
 	items := make([]usageDayDTO, 0, len(rows))
 	for _, x := range rows {
 		d := usageDayDTO{Day: x.Day, Uploads: x.Uploads, AssetsReady: x.AssetsReady, AssetsFailed: x.AssetsFailed, BytesIn: x.BytesIn,
-			BytesStored: x.BytesStored, VideoSec: x.VideoSec, CPUMillis: x.CPUMillis, DedupHits: x.DedupHits}
+			BytesStored: x.BytesStored, VideoSec: x.VideoSec, AudioSec: x.AudioSec, CPUMillis: x.CPUMillis, DedupHits: x.DedupHits}
 		items = append(items, d)
 		tot.Uploads += d.Uploads
 		tot.AssetsReady += d.AssetsReady
@@ -114,6 +115,7 @@ func (s *Server) handleAnalytics(w http.ResponseWriter, r *http.Request) {
 		tot.BytesIn += d.BytesIn
 		tot.BytesStored += d.BytesStored
 		tot.VideoSec += d.VideoSec
+		tot.AudioSec += d.AudioSec
 		tot.CPUMillis += d.CPUMillis
 		tot.DedupHits += d.DedupHits
 	}

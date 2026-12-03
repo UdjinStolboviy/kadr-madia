@@ -48,16 +48,18 @@ kadr-private/tmp/{project}/{upload_id}                                  # source
 kadr-{private|public}/{project}/{kind}/{yyyy}/{mm}/{blob_id}/{file}     # renditions
 kadr-{private|public}/{project}/{kind}/{yyyy}/{mm}/{blob_id}/hls/…      # HLS package
 kadr-private/originals/{project}/{kind}/{yyyy}/{mm}/{blob_id}.{ext}     # if retainOriginal
+kadr-private/transient/{project}/{transform_id}/{file}                  # transient transform results, deleted at expiry (R2 lifecycle backstop)
 kadr-system/litestream/kadr.db/…                                        # database replica
 ```
 
-`{kind}` is `image`, `video` or `file`; `{yyyy}/{mm}` is the blob's creation month (UTC). `{file}` says what the object is:
+`{kind}` is `image`, `video`, `file` or `audio`; `{yyyy}/{mm}` is the blob's creation month (UTC). `{file}` says what the object is:
 
 | Rendition | File |
 |---|---|
 | image / poster / document thumbnail | `main-1080x1350.avif`, `poster-640x360.avif`, `thumb-480x679.webp` (`{name}-{w}x{h}.{format}`) |
 | video | `main-720p-av1.mp4`, `main-480p-h264.mp4` (`{name}-{height}p-{codec}.mp4`) |
 | document | `main.pdf` |
+| audio | `main-opus-96k.webm`, `main-flac.flac`, `waveform.json` (`{name}-{codec}-{bitrate}k.{format}`) |
 
 Why this layout:
 
@@ -75,3 +77,12 @@ The namespace is not part of the key: this lets Blobs be shared between assets, 
 - Queries live in one place per aggregate, ready for `sqlc`; the `Store` interface hides the dialect to keep the Postgres path open (S3 in the ROADMAP).
 - Nightly `PRAGMA optimize` and `wal_checkpoint(TRUNCATE)`; `VACUUM INTO` for snapshots.
 - Retention: `events` 30 days, `webhook_deliveries` 30 days, `jobs` (succeeded/cancelled) 7 days, `jobs` (dead) 30 days, `idempotency_keys` 24 h, `audit_log` 1 year.
+
+
+## M6 tables and columns
+
+| Migration | Adds |
+|---|---|
+| `0012_audio.sql` | `kind = 'audio'` on presets, blobs and assets; `blobs.audio_json` (analysis document: source facts, loudness, tags, waveform preview, decision; shared by deduplicated assets); `namespaces.quota_audio_sec_month`; `usage_daily.audio_sec` |
+| `0013_transforms.sql` | `transforms` (status, source URL, preset version, cache key, `keep`, TTL, result files as JSON, analysis, error, `expires_at`). Results are owned by the row, never by blobs, so they do not take part in deduplication or quota |
+| `0014_platform_imports.sql` | `projects.platform_imports_*` (enabled at/by/IP, accepted text version, allowed sites, daily limit), `assets.source_json` and `transforms.source_json` (also filled for plain URL and cloud imports), `platform_backoff(project, site, until, failures)`, `platform_downloads(project, day, n)` |

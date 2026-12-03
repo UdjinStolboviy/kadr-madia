@@ -25,6 +25,9 @@ import type {
   ImportUrlInput,
   SignedUrl,
   SignUrlItem,
+  Transform,
+  TransformInput,
+  WaitForTransformOptions,
   UploadAssetInput,
   UploadStatus,
   UploadTicket,
@@ -352,6 +355,73 @@ class Imports {
   }
 }
 
+class Transforms {
+  constructor(private readonly http: HttpClient) {}
+
+  /**
+   * `POST /v1/transforms` — fetch a URL, process it with a preset and keep the
+   * result temporarily. `cached: true` means an existing result was returned.
+   */
+  async create(input: TransformInput, options: IdempotentRequestOptions = {}): Promise<Transform> {
+    const res = await this.http.request({ method: "POST", path: route("/v1/transforms"), json: toWire(input), ...options });
+    return fromWire<Transform>(res.body);
+  }
+
+  /** `GET /v1/transforms/{id}` */
+  async get(id: string, options: RequestOptions = {}): Promise<Transform> {
+    const res = await this.http.request({ method: "GET", path: route("/v1/transforms/{transform_id}", { transform_id: id }), ...options });
+    return fromWire<Transform>(res.body);
+  }
+
+  /** `GET /v1/transforms` — newest first. */
+  async list(params: { status?: Transform["status"]; limit?: number } = {}, options: RequestOptions = {}): Promise<Transform[]> {
+    const res = await this.http.request({
+      method: "GET",
+      path: route("/v1/transforms"),
+      query: { status: params.status, limit: params.limit === undefined ? undefined : String(params.limit) },
+      ...options,
+    });
+    return toPage<Transform>("GET /v1/transforms", res.body).items;
+  }
+
+  /**
+   * `GET /v1/transforms/{id}/content` — the result files with presigned
+   * object-store URLs (`ttl` seconds, 60–3600). The bytes never pass through Kadr.
+   */
+  async content(id: string, ttl?: number, options: RequestOptions = {}): Promise<Transform> {
+    const res = await this.http.request({
+      method: "GET",
+      path: route("/v1/transforms/{transform_id}/content", { transform_id: id }),
+      query: { ttl: ttl === undefined ? undefined : String(ttl) },
+      ...options,
+    });
+    return fromWire<Transform>(res.body);
+  }
+
+  /** `POST /v1/transforms/{id}/keep` — extend to the 7 day keep window. */
+  async keep(id: string, options: RequestOptions = {}): Promise<Transform> {
+    const res = await this.http.request({ method: "POST", path: route("/v1/transforms/{transform_id}/keep", { transform_id: id }), ...options });
+    return fromWire<Transform>(res.body);
+  }
+
+  /** `DELETE /v1/transforms/{id}` — delete the result files now. */
+  async delete(id: string, options: RequestOptions = {}): Promise<void> {
+    await this.http.request({ method: "DELETE", path: route("/v1/transforms/{transform_id}", { transform_id: id }), ...options });
+  }
+
+  /** Polls until the transform is `ready` or `failed` (a failed transform is returned, not thrown). */
+  async waitUntilDone(id: string, opts: WaitForTransformOptions = {}): Promise<Transform> {
+    const deadline = Date.now() + (opts.timeoutMs ?? 600_000);
+    const interval = opts.intervalMs ?? 1000;
+    for (;;) {
+      const t = await this.get(id);
+      if (t.status === "ready" || t.status === "failed" || t.status === "expired") return t;
+      if (Date.now() + interval > deadline) throw new Error(`Kadr: transform ${id} is still ${t.status} after ${opts.timeoutMs ?? 600_000} ms`);
+      await new Promise((r) => setTimeout(r, interval));
+    }
+  }
+}
+
 class Presets {
   constructor(private readonly http: HttpClient) {}
 
@@ -411,6 +481,7 @@ export class Kadr {
   readonly assets: Assets;
   readonly presets: Presets;
   readonly imports: Imports;
+  readonly transforms: Transforms;
   readonly namespaces: Namespaces;
   readonly webhooks: Webhooks;
   private readonly http: HttpClient;
@@ -437,6 +508,7 @@ export class Kadr {
     this.assets = new Assets(this.http);
     this.presets = new Presets(this.http);
     this.imports = new Imports(this.http);
+    this.transforms = new Transforms(this.http);
     this.namespaces = new Namespaces(this.http);
     this.webhooks = new Webhooks();
   }
@@ -473,4 +545,4 @@ export class Kadr {
   }
 }
 
-export type { Uploads, Assets, Presets, Namespaces };
+export type { Uploads, Assets, Presets, Namespaces, Transforms };

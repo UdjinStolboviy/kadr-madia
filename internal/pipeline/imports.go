@@ -28,10 +28,14 @@ type ImportURLInput struct {
 	URL        string          `json:"url"`
 	Preset     string          `json:"preset"`
 	Mode       string          `json:"mode"`
+	Kind       string          `json:"kind,omitempty"` // image | video | audio | file (with mode)
 	Namespace  string          `json:"namespace"`
 	Visibility string          `json:"visibility"`
 	Filename   string          `json:"filename"`
 	Metadata   json.RawMessage `json:"metadata"`
+	// Platform downloads the page with yt-dlp (YouTube, TikTok, …). Needs the
+	// project opt-in and the imports:platform scope (docs/adr/0021).
+	Platform bool `json:"platform,omitempty"`
 }
 
 // ImportCloudInput describes POST /v1/imports/cloud.
@@ -40,6 +44,7 @@ type ImportCloudInput struct {
 	FileID       string          `json:"file_id"`
 	Preset       string          `json:"preset"`
 	Mode         string          `json:"mode"`
+	Kind         string          `json:"kind,omitempty"`
 	Namespace    string          `json:"namespace"`
 	Visibility   string          `json:"visibility"`
 	Filename     string          `json:"filename"`
@@ -50,23 +55,34 @@ type ImportCloudInput struct {
 // in the processing state.
 func (s *Service) ImportURL(ctx context.Context, projectID string, in ImportURLInput) (*AssetView, error) {
 	errs := map[string]string{}
-	c, err := s.validateCommon(ctx, projectID, in.Preset, in.Mode, in.URL+" "+in.Filename, in.Namespace, in.Visibility, in.Filename, in.Metadata, errs)
+	if in.Platform && in.Kind == "" && in.Preset == "" {
+		in.Kind = platformDefaultKind(in.URL)
+	}
+	c, err := s.validateCommon(ctx, projectID, in.Preset, in.Mode, in.Kind, in.URL+" "+in.Filename, in.Namespace, in.Visibility, in.Filename, in.Metadata, errs)
 	if err != nil {
 		return nil, err
 	}
 	if verr := s.fetcher.Validate(in.URL); verr != nil {
 		errs["url"] = "must be an absolute http(s) URL without credentials, on a standard web port"
 	}
+	ref, src := strings.TrimSpace(in.URL), SourceDoc{Type: "url", URL: strings.TrimSpace(in.URL)}
+	if in.Platform {
+		if err := s.checkPlatformAllowed(ctx, projectID, in.URL, errs); err != nil {
+			return nil, err
+		}
+		ref = platformPrefix + ref
+		src = SourceDoc{Type: "platform", URL: src.URL, Platform: &PlatformSource{Site: importer.SiteID(in.URL), URL: src.URL}}
+	}
 	if len(errs) > 0 {
 		return nil, validationErr(errs)
 	}
-	return s.queueImport(ctx, projectID, c, db.UploadMethodURL, strings.TrimSpace(in.URL))
+	return s.queueImport(ctx, projectID, c, db.UploadMethodURL, ref, src)
 }
 
 // ImportCloud queues a download of one file through rclone.
 func (s *Service) ImportCloud(ctx context.Context, projectID string, in ImportCloudInput) (*AssetView, error) {
 	errs := map[string]string{}
-	c, err := s.validateCommon(ctx, projectID, in.Preset, in.Mode, in.FileID+" "+in.Filename, in.Namespace, in.Visibility, in.Filename, in.Metadata, errs)
+	c, err := s.validateCommon(ctx, projectID, in.Preset, in.Mode, in.Kind, in.FileID+" "+in.Filename, in.Namespace, in.Visibility, in.Filename, in.Metadata, errs)
 	if err != nil {
 		return nil, err
 	}
@@ -86,10 +102,10 @@ func (s *Service) ImportCloud(ctx context.Context, projectID string, in ImportCl
 	if con.NS != nil && *con.NS != c.ns {
 		return nil, apiErr(http.StatusForbidden, "forbidden", "connection %s is restricted to namespace %s", con.ID, *con.NS)
 	}
-	return s.queueImport(ctx, projectID, c, db.UploadMethodCloud, con.ID+":"+in.FileID)
+	return s.queueImport(ctx, projectID, c, db.UploadMethodCloud, con.ID+":"+in.FileID, SourceDoc{Type: "cloud"})
 }
 
-func (s *Service) queueImport(ctx context.Context, projectID string, c *common, method, ref string) (*AssetView, error) {
+func (s *Service) queueImport(ctx context.Context, projectID string, c *common, method, ref string, src SourceDoc) (*AssetView, error) {
 	reserve := c.maxInputBytes()
 	if reserve <= 0 {
 		reserve = MaxServerUploadBytes
@@ -113,11 +129,18 @@ func (s *Service) queueImport(ctx context.Context, projectID string, c *common, 
 		if err := tx.CreateAsset(ctx, a); err != nil {
 			return err
 		}
+		if err := tx.SetAssetSource(ctx, a.ID, sourceJSON(src)); err != nil {
+			return err
+		}
 		if err := tx.AddUsageDaily(ctx, projectID, c.ns, now, db.UsageDelta{Uploads: 1}); err != nil {
 			return err
 		}
+		pool := poolFor(c.kind)
+		if src.Type == "platform" {
+			pool = queue.PoolPlatform
+		}
 		if _, _, err := s.queue.Enqueue(ctx, tx, queue.EnqueueOptions{
-			Kind: jobKindFor(c.kind), Pool: poolFor(c.kind), DedupeKey: u.ID, Payload: processPayload{UploadID: u.ID},
+			Kind: jobKindFor(c.kind), Pool: pool, DedupeKey: u.ID, Payload: processPayload{UploadID: u.ID},
 		}); err != nil {
 			return err
 		}
@@ -138,11 +161,33 @@ func (pc *processCtx) importLimit() int64 {
 		return pc.vparams.Limits.MaxInputBytes
 	case "file":
 		return pc.fparams.Limits.MaxInputBytes
+	case "audio":
+		return pc.aparams.Limits.MaxInputBytes
 	}
 	return pc.params.Limits.MaxInputBytes
 }
 
+// platformDefaultKind picks audio for audio-only platforms and video otherwise.
+func platformDefaultKind(raw string) string {
+	switch importer.SiteID(raw) {
+	case "soundcloud", "bandcamp":
+		return "audio"
+	}
+	return "video"
+}
+
 func (s *Service) fetchURL(ctx context.Context, pc *processCtx) (string, int64, []byte, error) {
+	if page, ok := strings.CutPrefix(deref(pc.upload.SourceRef), platformPrefix); ok {
+		return s.fetchPlatform(ctx, pc.upload.ProjectID, pc.workDir, page, pc.platformLimits(), func(info *importer.PlatformInfo) {
+			doc := SourceDoc{Type: "platform", URL: page, Platform: &PlatformSource{Site: info.Site, ID: info.ID, Title: info.Title,
+				Uploader: info.Uploader, DurationS: info.DurationS, URL: page}}
+			if pc.upload.AssetID != nil {
+				if err := s.store.SetAssetSource(ctx, *pc.upload.AssetID, sourceJSON(doc)); err != nil {
+					s.log.Warn("record platform source", "err", err)
+				}
+			}
+		})
+	}
 	path := filepath.Join(pc.workDir, "source")
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {

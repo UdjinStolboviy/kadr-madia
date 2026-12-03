@@ -60,6 +60,9 @@ KADR_API_KEY_PEPPER=…
 KADR_POOL_IMAGE=2
 KADR_POOL_VIDEO=1
 KADR_POOL_FILE=1                         # document jobs (PDF optimisation)
+KADR_POOL_AUDIO=2                        # audio jobs (Opus/AAC/FLAC encodes; light on CPU)
+KADR_PLATFORM_CONCURRENCY=1              # parallel yt-dlp downloads (platform imports, off until an owner enables them per project)
+# KADR_YTDLP_BIN=/opt/kadr/bin/yt-dlp    # default: this path when present, else yt-dlp from PATH
 KADR_MULTIPART_THRESHOLD_MB=16           # non-image files ≥ threshold use MULTIPART (range 5–5120)
 KADR_MULTIPART_PART_SIZE_MB=8            # multipart part size (range 5–512)
 KADR_MULTIPART_SESSION_HOURS=24          # multipart resume session TTL (range 1–168)
@@ -153,6 +156,33 @@ Behaviour matches kadr-edge: `Range`/`If-Range`, `If-None-Match` → 304, `downl
 
 **Edge caching (`KADR_DELIVERY_CDN_MAX_AGE`).** When set, responses carry `Cloudflare-CDN-Cache-Control: max-age=…` so Cloudflare can cache them. This is safe only while the cache key contains the **full query string** (the default): a Cache Rule that ignores the query string would serve a cached private object to anyone who knows its path, without a signature. Caching only pays off when clients reuse the same URL — round `exp` up (e.g. to the hour) when signing so one object keeps one URL within that window.
 
+### yt-dlp (platform imports, optional)
+
+Platform downloads (YouTube, TikTok, …) are off by default. Install the pinned
+standalone binary only if you want them: download the release for your CPU from
+the yt-dlp GitHub releases, verify it against the published `SHA2-256SUMS`, and
+put it at `/opt/kadr/bin/yt-dlp` (`chmod 755`, owned by root). `kadr doctor` shows
+it as `yt-dlp` with its version. yt-dlp breaks regularly when platforms change;
+update it (or do the first install) with `sudo kadr yt-dlp update` (downloads the release for the host CPU,
+verifies the published `SHA2-256SUMS`, runs `--version` on the download, then
+replaces the file atomically; a failed check leaves the old binary in place;
+`--bin PATH` for another location). The next download uses the new binary, no
+restart. Failures show up as `platform_failed` on the asset or transform, and
+with Telegram alerts configured, ≥ 3 dead platform jobs in 15 minutes send a
+message that points at this command. Then an **owner** turns the feature on per project in *Project →
+Settings → Downloads from video and audio platforms* (warning, two checkboxes,
+typed slug, password). Every enable, disable, settings change and takedown is in
+the audit log. All yt-dlp traffic goes through a per-job loopback proxy that
+refuses private addresses; no cookies or accounts are ever used.
+
+### Lifecycle rule for transient results
+
+Transient transforms (`/v1/transforms`) write to the private bucket under
+`transient/`. Kadr deletes them when they expire, but add a bucket lifecycle rule
+as a backstop for objects a crashed node left behind: in the R2 dashboard,
+*Settings → Object lifecycle rules → Add rule*, prefix `transient/`, delete
+objects 8 days after creation (longer than the 7 day keep window).
+
 ## 8. Backup and restore
 
 | What | How | RPO / RTO |
@@ -169,7 +199,7 @@ Behaviour matches kadr-edge: `Range`/`If-Range`, `If-None-Match` → 304, `downl
 - `/healthz` (alive), `/readyz` (DB + R2 + vips/ffmpeg available).
 - `/metrics` (Prometheus format, LAN only): `kadr_jobs_queued{pool}`, `kadr_job_duration_seconds{kind}`, `kadr_job_failures_total{kind,code}`, `kadr_bytes_in_total`, `kadr_bytes_stored_total`, `kadr_r2_requests_total{op,status}`, `kadr_webhook_deliveries_total{status}`, `kadr_tmp_disk_free_bytes`, `kadr_db_wal_bytes`, `kadr_video_transcodes_total{encoder}`, `kadr_video_hw_fallbacks_total`, `kadr_video_transcode_media_seconds_total{encoder}` / `kadr_video_transcode_wall_seconds_total{encoder}` (their ratio is the encode speed × realtime).
 - Video encoder: every transcode logs `video transcoded` with `encoder`, `hw_requested`, `hw_fallback`, `speed_x`, `elapsed_ms`, `cpu_ms`; a VAAPI → libx264 fallback is a `WARN` with `hw_error`. The encoder is also stored per rendition (`renditions.encoder`) and returned in the asset JSON. Check: `journalctl -u kadr -o cat | jq 'select(.msg=="video transcoded") | {asset_id, encoder, hw_fallback, speed_x}'`. Alert on `increase(kadr_video_hw_fallbacks_total[1h]) > 0`.
-- Built-in alerts (Telegram when `KADR_TELEGRAM_BOT_TOKEN`/`KADR_TELEGRAM_CHAT_ID` are set; checked every minute, 30 min cooldown, "recovered" message): video queue > 10, oldest queued job > 15 min, ≥ 3 dead jobs in 15 min, tmp disk < 2 GiB. Further rules via Grafana:
+- Built-in alerts (Telegram when `KADR_TELEGRAM_BOT_TOKEN`/`KADR_TELEGRAM_CHAT_ID` are set; checked every minute, 30 min cooldown, "recovered" message): video queue > 10, oldest queued job > 15 min, ≥ 3 dead jobs in 15 min (per pool: image, video, audio, platform), tmp disk < 2 GiB. Further rules via Grafana:
   - video queue > 10 jobs or oldest > 15 min;
   - failed share > 5% over 15 min;
   - tmp free space < 5 GB;

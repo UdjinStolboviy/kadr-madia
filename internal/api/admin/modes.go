@@ -18,6 +18,7 @@ type modeDTO struct {
 	Image       presetDTO  `json:"image"`
 	Video       presetDTO  `json:"video"`
 	File        presetDTO  `json:"file"`
+	Audio       presetDTO  `json:"audio"`
 	Customized  customized `json:"customized"`
 }
 
@@ -25,6 +26,7 @@ type customized struct {
 	Image bool `json:"image"`
 	Video bool `json:"video"`
 	File  bool `json:"file"`
+	Audio bool `json:"audio"`
 }
 
 // handleListModes: GET /admin/api/projects/{id}/modes — the three compression
@@ -47,7 +49,7 @@ func (s *Server) handleListModes(w http.ResponseWriter, r *http.Request) {
 	out := make([]modeDTO, 0, 3)
 	for _, m := range preset.Modes {
 		d := modeDTO{Mode: m, Description: descr[m]}
-		for _, kind := range []string{"image", "video", "file"} {
+		for _, kind := range []string{"image", "video", "file", "audio"} {
 			pr, err := s.store.GetPresetBySlug(r.Context(), p.ID, preset.ModeSlug(kind, m))
 			if errors.Is(err, db.ErrNotFound) {
 				continue // created on the next start (EnsureModePresets)
@@ -63,6 +65,8 @@ func (s *Server) handleListModes(w http.ResponseWriter, r *http.Request) {
 				d.Image, d.Customized.Image = dto, edited
 			case "video":
 				d.Video, d.Customized.Video = dto, edited
+			case "audio":
+				d.Audio, d.Customized.Audio = dto, edited
 			default:
 				d.File, d.Customized.File = dto, edited
 			}

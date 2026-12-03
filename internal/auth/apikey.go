@@ -18,12 +18,16 @@ const (
 	ScopeURLsSign        = "urls:sign"
 	ScopeNamespacesAdmin = "namespaces:admin"
 	ScopeImportsWrite    = "imports:write"
+	ScopeImportsPlatform = "imports:platform"
+	ScopeTransformsRead  = "transforms:read"
+	ScopeTransformsWrite = "transforms:write"
 )
 
 // AllScopes lists every valid scope.
 var AllScopes = []string{
 	ScopeUploadsWrite, ScopeAssetsRead, ScopeAssetsWrite, ScopeAssetsDelete,
 	ScopeURLsSign, ScopeNamespacesAdmin, ScopeImportsWrite,
+	ScopeImportsPlatform, ScopeTransformsRead, ScopeTransformsWrite,
 }
 
 // ValidScope reports whether s is a known scope.

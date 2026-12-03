@@ -10,7 +10,9 @@ import type {
   AgentRun,
   AgentSchedule,
   AuditEntry,
+  EnablePlatformRequest,
   ModerationSettings,
+  PlatformSettings,
   ScheduleInput,
   Moderation,
   ModerationItem,
@@ -1037,6 +1039,45 @@ on("GET", "/projects/:id/assets/:aid/preview", ({ params }) => {
 // ---- AI operations ------------------------------------------------------------
 
 const MOCK_AI = { available: true, classifier: "claude:claude-opus-5-5", agent_runs: true, model: "claude-opus-5-5" };
+const mockPlatform = new Map<string, PlatformSettings>();
+const ALL_PLATFORM_SITES = ["youtube", "tiktok", "instagram", "facebook", "twitter", "vimeo", "soundcloud", "bandcamp", "reddit", "twitch"];
+function platformState(id: string): PlatformSettings {
+  return mockPlatform.get(id) ?? { installed: true, version: "2026.11.30", enabled: false, ack_version: 0, current_ack_version: 1,
+    sites: ALL_PLATFORM_SITES, all_sites: ALL_PLATFORM_SITES, daily_limit: 100, downloads_today: 0 };
+}
+on("GET", "/projects/:id/platform-imports", ({ params }) => {
+  findProject(params[0]!);
+  return json(200, platformState(params[0]!));
+});
+on("POST", "/projects/:id/platform-imports/enable", ({ params, body }) => {
+  const p = findProject(params[0]!);
+  const b = body as EnablePlatformRequest;
+  if (!b.ack_terms || !b.ack_rights || b.slug !== p.slug) {
+    return json(422, { type: "about:blank", title: "Unprocessable Entity", status: 422, code: "validation_failed", errors: { slug: "type the project slug to confirm" } });
+  }
+  const st = { ...platformState(p.id), enabled: true, enabled_at: nowIso(), enabled_by: "owner@example.com", ack_version: 1 };
+  mockPlatform.set(p.id, st);
+  audit("project.platform_imports.enable", p.id, p.id, { ack_version: 1 });
+  return json(200, st);
+});
+on("POST", "/projects/:id/platform-imports/disable", ({ params }) => {
+  const p = findProject(params[0]!);
+  const st = { ...platformState(p.id), enabled: false, enabled_at: undefined, enabled_by: undefined, ack_version: 0 };
+  mockPlatform.set(p.id, st);
+  audit("project.platform_imports.disable", p.id, p.id, null);
+  return json(200, st);
+});
+
+on("POST", "/projects/:id/platform-imports/takedown", ({ params, body }) => {
+  const p = findProject(params[0]!);
+  const b = body as { site?: string; id?: string };
+  if (!b.site || !ALL_PLATFORM_SITES.includes(b.site)) {
+    return json(422, { type: "about:blank", title: "Unprocessable Entity", status: 422, code: "validation_failed", errors: { site: "unknown site" } });
+  }
+  audit("project.platform_imports.takedown", p.id, p.id, { site: b.site, id: b.id ?? "", assets: 0, transforms: 0 });
+  return json(200, { assets_deleted: 0, transforms_deleted: 0 });
+});
+
 const mockModerationSettings = new Map<string, ModerationSettings>();
 const DEFAULT_POLICY =
   "No sexual content or nudity, no graphic violence or gore, no hate symbols, no visible personal data (ID documents, bank cards, addresses), no spam or advertising overlays.";

@@ -90,6 +90,24 @@ const asset = await uploadFile(file, {
 
 Without the SDK: `PUT` the file to `ticket.url` with exactly `ticket.headers`; for `MULTIPART` tickets upload each part and collect the `ETag` response headers.
 
+### Audio and temporary conversions
+
+```tsx
+import { KadrAudio } from "@kadr/react";
+
+<KadrAudio asset={episode} resolveUrl={(r) => signed[r.key!]} />  // Opus first, AAC/FLAC/MP3 as fallbacks
+```
+
+Upload audio like any other file (`preset: "audio-podcast"`, `"audio-voice"`, `"audio-music"` or a `mode`). To convert a file without keeping it, use a transient transform from your backend and read the result straight from the object store:
+
+```ts
+const t = await kadr.transforms.create({ url, preset: "audio-voice", namespace: "org_1", ttl: 600 });
+const done = await kadr.transforms.waitUntilDone(t.id);
+const { files } = await kadr.transforms.content(t.id);   // presigned URLs, then deleted at expiry
+```
+
+`platform: true` (with `imports.url` or `transforms.create`) downloads from YouTube, TikTok and similar sites; it is off until a project owner enables it and your key has `imports:platform` (see the warning in the admin console).
+
 ## 5. Migrating an existing media library
 
 1. **Shadow:** create a `-staging` project and route staging uploads through Kadr.

@@ -64,3 +64,7 @@ Cost for a product = storage of the results + a share of the LXC. Compared with 
 - **"Cloudflare will change pricing"** → storage is behind the S3 API; switching to B2/Hetzner/Garage is configuration, not code.
 - **"Why not Cloudinary?"** → 10–100× cheaper at scale, no lock-in, data stays in our account.
 - **"Single-node architecture won't scale"** → the S1 → S2 (remote workers) → S3 (Postgres, multi-region) path is built into the interfaces from day one ([ARCHITECTURE.md §8](ARCHITECTURE.md)).
+
+## Audio, temporary conversions and platform downloads
+
+Kadr stores voice, podcasts and music in modern formats (Opus first, FLAC for lossless sources) and decides per file how to save the most space without audible loss: mono for near-mono sources, no bitrate above what the source had, a remux instead of a second lossy pass, and the source kept when re-encoding would not help. Transient transforms convert a URL once and delete the result. Downloading from YouTube, TikTok and similar sites exists for those who need it, but it is **off by default**: each project owner turns it on after reading a warning, accepts responsibility for the content, and every download is audited and can be taken down.

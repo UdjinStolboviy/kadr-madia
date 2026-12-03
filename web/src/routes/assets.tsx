@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { Download, FileText, FolderKanban, ImageOff, Images, Loader2, Trash2, Video } from "lucide-react";
+import { Download, FileText, FolderKanban, ImageOff, Images, Loader2, Music, Trash2, Video } from "lucide-react";
 import { useCallback, useState } from "react";
 
 import { CopyButton, KeyValue, PageHeader, RelativeTime, StatusBadge } from "@/components/common";
@@ -43,6 +43,7 @@ const ENUM_KEY: Record<string, MessageKey> = {
   image: "assets.kind.image",
   video: "assets.kind.video",
   file: "assets.kind.file",
+  audio: "audio.kind",
   public: "assets.visibility.public",
   private: "assets.visibility.private",
 };
@@ -56,7 +57,7 @@ function useEnumLabel() {
   };
 }
 
-const NON_IMAGE = new Set(["mp4", "webm", "m3u8", "pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "txt", "csv"]);
+const NON_IMAGE = new Set(["mp4", "webm", "m3u8", "m4a", "ogg", "flac", "mp3", "json", "pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "txt", "csv"]);
 
 /** Image-like rendition for previews; for documents this is the thumb (avif/webp), never the file itself. */
 function previewRendition(a: Asset): Rendition | undefined {
@@ -68,9 +69,19 @@ function mainFile(a: Asset): Rendition | undefined {
   return a.kind === "file" ? (a.renditions.find((r) => r.name === "main") ?? a.renditions.find((r) => NON_IMAGE.has(r.format))) : undefined;
 }
 
+/** The "main" rendition of an audio asset. */
+function main(a: Asset): Rendition | undefined {
+  return a.renditions.find((r) => r.name === "main");
+}
+
+function audioDecisionLabel(t: (k: MessageKey) => string, decision: string): string {
+  const k = `audio.decision.${decision}` as MessageKey;
+  return t(k) === k ? decision : t(k);
+}
+
 function Thumb({ asset, className }: { asset: Asset; className?: string }) {
   const src = (asset.poster?.url || previewRendition(asset)?.url) ?? undefined;
-  const Icon = asset.kind === "video" ? Video : asset.kind === "file" ? FileText : ImageOff;
+  const Icon = asset.kind === "video" ? Video : asset.kind === "file" ? FileText : asset.kind === "audio" ? Music : ImageOff;
   return (
     <div
       className={cn("flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted text-muted-foreground", className)}
@@ -86,6 +97,18 @@ function Preview({ asset }: { asset: Asset }) {
   const video = asset.renditions.find((r) => r.url && (r.format === "mp4" || r.format === "webm"));
   const img = previewRendition(asset);
   if (asset.status === "failed") return null;
+  if (asset.kind === "audio") {
+    const tracks = asset.renditions.filter((r) => r.url && ["webm", "ogg", "m4a", "flac", "mp3"].includes(r.format) && r.name !== "cover");
+    if (tracks.length) {
+      return (
+        <audio controls preload="metadata" className="w-full">
+          {tracks.map((r) => (
+            <source key={r.url} src={r.url} />
+          ))}
+        </audio>
+      );
+    }
+  }
   if (asset.kind === "video" && video?.url) {
     return (
       <video
@@ -173,6 +196,31 @@ function AssetDetail({ projectId, assetId, onClose }: { projectId: string; asset
                   {a.savings_ratio === null ? "—" : `${(a.savings_ratio * 100).toFixed(1)}%`}
                 </KeyValue>
                 {a.duration_sec !== null && <KeyValue label={t("assets.duration")}>{t("assets.seconds", { s: a.duration_sec.toFixed(1) })}</KeyValue>}
+                {a.kind === "audio" && a.audio && (
+                  <>
+                    {main(a)?.codec && (
+                      <KeyValue label={t("audio.detail.codec")}>
+                        {main(a)!.codec!.toUpperCase()}
+                        {main(a)!.bitrate ? ` · ${Math.round(main(a)!.bitrate! / 1000)} kbps` : ""}
+                        {main(a)!.channels ? ` · ${main(a)!.channels === 1 ? "mono" : "stereo"}` : ""}
+                      </KeyValue>
+                    )}
+                    {a.audio.decision && (
+                      <KeyValue label={t("audio.detail.decision")}>{audioDecisionLabel(t, a.audio.decision)}</KeyValue>
+                    )}
+                    {typeof a.audio.loudness?.integrated_lufs === "number" && (
+                      <KeyValue label={t("audio.detail.loudness")}>{a.audio.loudness.integrated_lufs.toFixed(1)} LUFS</KeyValue>
+                    )}
+                    {a.audio.tags?.title && <KeyValue label={t("audio.detail.title")}>{a.audio.tags.title}</KeyValue>}
+                    {a.audio.tags?.artist && <KeyValue label={t("audio.detail.artist")}>{a.audio.tags.artist}</KeyValue>}
+                  </>
+                )}
+                {a.source?.platform && (
+                  <KeyValue label={t("assets.source")}>
+                    {a.source.platform.site}
+                    {a.source.platform.title ? ` · ${a.source.platform.title}` : ""}
+                  </KeyValue>
+                )}
                 <KeyValue label={t("assets.created")}>{formatDateTime(a.created_at)}</KeyValue>
                 <KeyValue label={t("assets.ready")}>{formatDateTime(a.ready_at)}</KeyValue>
               </dl>

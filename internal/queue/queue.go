@@ -33,6 +33,8 @@ const (
 	PoolImage       = "image"
 	PoolVideo       = "video"
 	PoolFile        = "file"
+	PoolAudio       = "audio"
+	PoolPlatform    = "platform"
 	PoolMaintenance = "maintenance"
 	PoolWebhook     = "webhook"
 )

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, FileText, Film, ImageIcon, Layers, Pencil } from "lucide-react";
+import { ChevronDown, FileText, Film, ImageIcon, Layers, Music, Pencil } from "lucide-react";
 import { useState } from "react";
 
 import { CopyButton, StatusBadge } from "@/components/common";
@@ -21,7 +21,7 @@ function PresetCard({ preset, onEdit }: { preset: Preset; onEdit: () => void }) 
   const [open, setOpen] = useState(false);
   const summary = summarizePreset(preset.kind, preset.params);
   const json = JSON.stringify(preset.params, null, 2);
-  const Icon = preset.kind === "video" ? Film : preset.kind === "file" ? FileText : ImageIcon;
+  const Icon = preset.kind === "video" ? Film : preset.kind === "file" ? FileText : preset.kind === "audio" ? Music : ImageIcon;
 
   return (
     <Card className="gap-4 py-5">
@@ -30,7 +30,7 @@ function PresetCard({ preset, onEdit }: { preset: Preset; onEdit: () => void }) 
           <div
             className={cn(
               "flex size-9 shrink-0 items-center justify-center rounded-lg",
-              preset.kind === "video" ? "bg-warning/10 text-warning" : preset.kind === "file" ? "bg-success/10 text-success" : "bg-brand/10 text-brand",
+              preset.kind === "video" ? "bg-warning/10 text-warning" : preset.kind === "file" ? "bg-success/10 text-success" : preset.kind === "audio" ? "bg-sky-500/10 text-sky-500" : "bg-brand/10 text-brand",
             )}
           >
             <Icon className="size-4" />
@@ -110,6 +110,7 @@ export function PresetsTab({ projectId }: { projectId: string }) {
   const images = presets.data.filter((p) => p.kind === "image");
   const videos = presets.data.filter((p) => p.kind === "video");
   const files = presets.data.filter((p) => p.kind === "file");
+  const audios = presets.data.filter((p) => p.kind === "audio");
 
   return (
     <div className="grid gap-8">
@@ -120,6 +121,7 @@ export function PresetsTab({ projectId }: { projectId: string }) {
         { id: "image", title: t("presets.imageGroup"), items: images },
         { id: "video", title: t("presets.videoGroup"), items: videos },
         { id: "file", title: t("presets.fileGroup"), items: files },
+        { id: "audio", title: t("audio.group"), items: audios },
       ]
         .filter((g) => g.items.length)
         .map((g) => (

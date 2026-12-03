@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { KadrDocument, KadrImage, KadrVideo } from "../src/index.js";
+import { KadrAudio, KadrDocument, KadrImage, KadrVideo, planAudio } from "../src/index.js";
 import type { KadrAssetLike } from "../src/index.js";
 
 afterEach(cleanup);
@@ -118,5 +118,41 @@ describe("KadrDocument", () => {
     expect(container.querySelector("picture")).toBeNull();
     expect(container.textContent).toContain("DOCX");
     expect(render(<KadrDocument asset={{ renditions: [{ name: "main", format: "pdf", key: "k" }] }} />).container.innerHTML).toBe("");
+  });
+});
+
+describe("KadrAudio", () => {
+  const audio: KadrAssetLike = {
+    renditions: [
+      { name: "main", format: "flac", codec: "flac", bytes: 900, url: "https://cdn/a/main-flac.flac" },
+      { name: "main", format: "webm", codec: "opus", bitrate: 96000, bytes: 100, url: "https://cdn/a/main-opus-96k.webm" },
+      { name: "main", format: "m4a", codec: "aac", bytes: 200, url: "https://cdn/a/main-aac-128k.m4a" },
+      { name: "waveform", format: "json", bytes: 50, url: "https://cdn/a/waveform.json" },
+      { name: "cover", format: "webp", bytes: 12, url: "https://cdn/a/cover.webp" },
+      { name: "cover", format: "avif", bytes: 8, url: "https://cdn/a/cover.avif" },
+    ],
+  };
+
+  it("lists Opus first with codec types and skips the waveform and cover files", () => {
+    const { container } = render(<KadrAudio asset={audio} />);
+    const el = container.querySelector("audio")!;
+    expect(el.hasAttribute("controls")).toBe(true);
+    expect(el.getAttribute("preload")).toBe("metadata");
+    const s = [...el.querySelectorAll("source")];
+    expect(s.map((x) => x.getAttribute("src"))).toEqual([
+      "https://cdn/a/main-opus-96k.webm",
+      "https://cdn/a/main-aac-128k.m4a",
+      "https://cdn/a/main-flac.flac",
+    ]);
+    expect(s[0]!.getAttribute("type")).toBe('audio/webm; codecs="opus"');
+    expect(s[1]!.getAttribute("type")).toBe('audio/mp4; codecs="mp4a.40.2"');
+    expect(s[2]!.getAttribute("type")).toBe("audio/flac");
+  });
+
+  it("resolves private keys and exposes the smallest cover", () => {
+    const priv: KadrAssetLike = { renditions: [{ name: "main", format: "webm", codec: "opus", key: "acme/a.webm" }, { name: "cover", format: "avif", key: "acme/c.avif" }] };
+    const plan = planAudio(priv, (r) => (r.key ? `https://signed/${r.key}` : undefined));
+    expect(plan.sources).toEqual([{ src: "https://signed/acme/a.webm", type: 'audio/webm; codecs="opus"' }]);
+    expect(plan.cover).toBe("https://signed/acme/c.avif");
   });
 });

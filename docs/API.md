@@ -18,9 +18,9 @@ The source of truth is `api/openapi.yaml` (OpenAPI 3.1), kept in sync with the i
 
 ### Key scopes
 
-`uploads:write` · `assets:read` · `assets:write` · `assets:delete` · `urls:sign` · `namespaces:admin` · `imports:write`
+`uploads:write` · `assets:read` · `assets:write` · `assets:delete` · `urls:sign` · `namespaces:admin` · `imports:write` · `imports:platform` · `transforms:read` · `transforms:write`
 
-`urls:sign` and `imports:write` can be granted but no endpoint uses them yet. Presets are readable with any valid key.
+Presets are readable with any valid key.
 
 ### Idempotency
 
@@ -141,9 +141,36 @@ Instead of `preset` any upload or import may send `"mode": "compact" | "balanced
 
 The fetch is SSRF-safe: http/https only, no credentials in the URL, ports 80/443/8080/8443, the host is resolved once and **every** address must be public (RFC 1918, loopback, link-local, CGNAT, cloud metadata, multicast and IPv6 ULA are refused), the connection goes to the verified IP, at most 5 redirects, each re-validated. Size is capped by the preset's `maxInputBytes`. Failure codes: `import_blocked`, `import_failed` (HTTP errors, timeouts after retries), `too_large`, plus the engine codes.
 
+**Platform pages** (`"platform": true`): the page is downloaded with yt-dlp instead (YouTube, TikTok, Instagram, Facebook, X, Vimeo, SoundCloud, Bandcamp, Reddit, Twitch clips; never live streams, playlists, private, paid or DRM media). It needs the project opt-in (an owner enables it in the admin console) **and** the `imports:platform` scope. Request errors: `platform_disabled` (403), `insufficient_scope` (403), `platform_not_installed` (409), `platform_unsupported_site` (422), `platform_rate_limited` / `platform_daily_limit` (429). Job failures on the asset: `platform_live`, `platform_playlist`, `platform_unavailable`, `platform_drm`, `too_long`, `platform_rate_limited`, `platform_failed`. The asset carries `source: {type: "platform", platform: {site, id, title, uploader, duration_sec, url}}`. With `mode` and no content type use `kind` (`audio` for SoundCloud/Bandcamp links, `video` otherwise by default).
+
 ### `POST /v1/imports/cloud` — import from a cloud drive
 
 `{ "connection_id": "con_…", "file_id": "…", "preset", "namespace", "visibility" }` → `202`. Connections (Google Drive, OneDrive, Dropbox) are created in the admin console from an `rclone authorize` token; `file_id` is the Drive file id, or a path for OneDrive/Dropbox. Requires the `rclone` binary on the host.
+
+## Transient transforms
+
+Fetch a URL, run a preset on it, hand the result out and delete everything
+afterwards (ADR 0020). Nothing is stored as an asset: no library entry, no
+deduplication, no quota use; results live under `transient/` in the private
+bucket and are read **directly from the object store** through presigned URLs
+(Kadr never proxies the bytes). Scopes: `transforms:write` (create, keep, delete),
+`transforms:read` (get, list, content).
+
+| Endpoint | |
+|---|---|
+| `POST /v1/transforms` | `{url, preset \| mode, kind?, namespace, ttl?, keep?, no_cache?, metadata?}` → `202` (`200` + `cached: true` when a ready, unexpired transform of the same URL and preset version exists) |
+| `GET /v1/transforms/{id}` | status `queued → processing → ready \| failed`, later `expired` |
+| `GET /v1/transforms/{id}/content?ttl=900` | `files[]` with presigned `url` (`ttl` 60–3600 s and never beyond the expiry; `410 transform_expired` afterwards) |
+| `POST /v1/transforms/{id}/keep` | extend to the keep window (7 days) |
+| `DELETE /v1/transforms/{id}` | delete the files now |
+| `GET /v1/transforms?status=&limit=` | newest first |
+
+`ttl` is the number of seconds (60–86400, default 3600) the result stays
+available **after it is ready**. Limits per project: 8 unfinished transforms and
+2 GiB of finished results; both answer `429 transform_limit`. The source is
+streamed to a temporary file with the preset's `max_input_bytes` limit (SSRF-safe
+fetch, same as `/v1/imports/url`). Seconds of audio/video and bytes in are metered
+in the usage counters. Webhooks: `transform.ready`, `transform.failed`.
 
 ## Assets
 

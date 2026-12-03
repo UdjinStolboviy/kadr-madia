@@ -22,3 +22,6 @@ Format: Context → Decision → Consequences → Alternatives considered. Statu
 | [0016](0016-storage-key-layout.md) | Descriptive, partitioned storage keys | Accepted |
 | [0017](0017-origin-delivery.md) | Private delivery from Kadr through a tunnel (no Worker) | Accepted |
 | [0018](0018-direct-presigned-reads.md) | Private files read directly from the bucket (presigned GET) | Accepted |
+| [0019](0019-audio-opus-first.md) | Audio as a kind, Opus first, measured size rules | Accepted |
+| [0020](0020-transient-transforms.md) | Transient transforms: expiring results in the private bucket | Accepted |
+| [0021](0021-platform-imports-opt-in.md) | Platform imports (yt-dlp) are owner opt-in, sandboxed and audited | Accepted |

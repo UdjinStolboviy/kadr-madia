@@ -29,6 +29,7 @@ import (
 
 	"github.com/UdjinStolboviy/kadr-madia/internal/crypto"
 	"github.com/UdjinStolboviy/kadr-madia/internal/db"
+	"github.com/UdjinStolboviy/kadr-madia/internal/engine/audio"
 	"github.com/UdjinStolboviy/kadr-madia/internal/engine/file"
 	"github.com/UdjinStolboviy/kadr-madia/internal/engine/image"
 	"github.com/UdjinStolboviy/kadr-madia/internal/engine/video"
@@ -40,28 +41,31 @@ import (
 
 // Job kinds owned by the pipeline.
 const (
-	JobProcessImage = "process_image"
-	JobProcessVideo = "process_video"
-	JobProcessFile  = "process_file"
-	JobSweepUploads = "sweep_uploads"
-	JobGCBlobs      = "gc_blobs"
-	JobGCBlob       = "gc_blob"
-	JobRetention    = "retention"
+	JobProcessImage    = "process_image"
+	JobProcessVideo    = "process_video"
+	JobProcessFile     = "process_file"
+	JobProcessAudio    = "process_audio"
+	JobSweepUploads    = "sweep_uploads"
+	JobGCBlobs         = "gc_blobs"
+	JobGCBlob          = "gc_blob"
+	JobRetention       = "retention"
+	JobTransform       = "transform"
+	JobSweepTransforms = "sweep_transforms"
 )
 
 // Limits of the M1 API.
 const (
-	MaxPutBytes               = 64 << 20 // image PUT uploads
-	MaxVideoPutBytes          = 5 << 30
-	MaxFilePutBytes           = 5 << 30 // single presigned PUT limit of S3/R2; video goes straight to R2
-	MaxServerUploadBytes      = 25 << 20 // POST /v1/assets
-	MaxMetadataBytes          = 16 << 10
-	MinMultipartPartBytes     = 5 << 20  // S3/R2 minimum multipart part size
-	DefaultMultipartThreshold = 16 << 20 // non-image uploads larger than this use S3 multipart
-	DefaultPartSize           = 8 << 20
-	MaxWait                   = 30 * time.Second
-	DefaultUploadTTL          = 15 * time.Minute
-	DefaultMultipartPartTTL   = time.Hour
+	MaxPutBytes                = 64 << 20 // image PUT uploads
+	MaxVideoPutBytes           = 5 << 30
+	MaxFilePutBytes            = 5 << 30  // single presigned PUT limit of S3/R2; video goes straight to R2
+	MaxServerUploadBytes       = 25 << 20 // POST /v1/assets
+	MaxMetadataBytes           = 16 << 10
+	MinMultipartPartBytes      = 5 << 20  // S3/R2 minimum multipart part size
+	DefaultMultipartThreshold  = 16 << 20 // non-image uploads larger than this use S3 multipart
+	DefaultPartSize            = 8 << 20
+	MaxWait                    = 30 * time.Second
+	DefaultUploadTTL           = 15 * time.Minute
+	DefaultMultipartPartTTL    = time.Hour
 	DefaultMultipartSessionTTL = 24 * time.Hour
 	// DefaultSweepGrace delays the sweeper after ticket expiry so a PUT
 	// started just before expiry can finish.
@@ -85,7 +89,9 @@ type Config struct {
 	// Video is the video engine (nil disables video presets).
 	Video video.Engine
 	// File is the document engine (nil → document uploads fail with a retryable engine error).
-	File    file.Engine
+	File file.Engine
+	// Audio is the audio engine (nil → audio presets fail with a retryable engine error).
+	Audio   audio.Engine
 	Keyring *crypto.Keyring
 	Logger  *slog.Logger
 	Metrics *metrics.Set
@@ -110,6 +116,11 @@ type Config struct {
 	Fetcher  *importer.Fetcher
 	Rclone   *importer.Rclone
 	PartSize int64
+	// Platform runs yt-dlp for platform imports (nil or missing binary: the
+	// feature is unavailable). PlatformEgress is the template of the per-job
+	// egress proxy (zero value in production; tests relax the address policy).
+	Platform       *importer.Platform
+	PlatformEgress *importer.EgressProxy
 }
 
 // Service is the pipeline.
@@ -119,6 +130,7 @@ type Service struct {
 	engine                  image.Engine
 	video                   video.Engine
 	file                    file.Engine
+	audio                   audio.Engine
 	keyring                 *crypto.Keyring
 	log                     *slog.Logger
 	metrics                 *metrics.Set
@@ -132,6 +144,8 @@ type Service struct {
 	edgeBaseURL             string
 	fetcher                 *importer.Fetcher
 	rclone                  *importer.Rclone
+	platform                *importer.Platform
+	platformEgress          *importer.EgressProxy
 	now                     func() time.Time
 
 	drivers  drivers
@@ -182,10 +196,10 @@ func New(cfg Config) *Service {
 		cfg.Now = time.Now
 	}
 	return &Service{
-		store: cfg.Store, queue: cfg.Queue, engine: cfg.Engine, video: cfg.Video, file: cfg.File, keyring: cfg.Keyring, log: cfg.Logger,
+		store: cfg.Store, queue: cfg.Queue, engine: cfg.Engine, video: cfg.Video, file: cfg.File, audio: cfg.Audio, keyring: cfg.Keyring, log: cfg.Logger,
 		metrics: cfg.Metrics, tmpDir: cfg.TmpDir, webhooks: cfg.Webhooks, newDriver: cfg.NewDriver,
 		uploadTTL: cfg.UploadTTL, mpPartTTL: cfg.MultipartPartTTL, mpSessionTTL: cfg.MultipartSessionTTL,
-		grace: cfg.SweepGrace, mpThreshold: cfg.MultipartThreshold, edgeBaseURL: cfg.EdgeBaseURL, fetcher: cfg.Fetcher, rclone: cfg.Rclone, partSize: cfg.PartSize, now: cfg.Now,
+		grace: cfg.SweepGrace, mpThreshold: cfg.MultipartThreshold, edgeBaseURL: cfg.EdgeBaseURL, fetcher: cfg.Fetcher, rclone: cfg.Rclone, platform: cfg.Platform, platformEgress: cfg.PlatformEgress, partSize: cfg.PartSize, now: cfg.Now,
 		drivers:     drivers{cache: map[string]cachedDriver{}},
 		notifier:    newNotifier(),
 		bytesIn:     cfg.Metrics.GetOrCreateCounter("kadr_bytes_in_total"),
@@ -199,10 +213,13 @@ func (s *Service) Register(r *queue.Runner) {
 	r.Handle(JobProcessImage, queue.Handler{Run: s.runProcessImage, Dead: s.processImageDead, Lease: 2 * time.Minute})
 	r.Handle(JobProcessFile, queue.Handler{Run: s.runProcessImage, Dead: s.processImageDead, Lease: 5 * time.Minute})
 	r.Handle(JobProcessVideo, queue.Handler{Run: s.runProcessImage, Dead: s.processImageDead, Lease: 5 * time.Minute})
+	r.Handle(JobProcessAudio, queue.Handler{Run: s.runProcessImage, Dead: s.processImageDead, Lease: 5 * time.Minute})
 	r.Handle(JobSweepUploads, queue.Handler{Run: s.runSweepUploads, Lease: 5 * time.Minute})
 	r.Handle(JobGCBlobs, queue.Handler{Run: s.runGCBlobs, Lease: 5 * time.Minute})
 	r.Handle(JobGCBlob, queue.Handler{Run: s.runGCBlob})
 	r.Handle(JobRetention, queue.Handler{Run: s.runRetention, Lease: 5 * time.Minute})
+	r.Handle(JobTransform, queue.Handler{Run: s.runTransform, Dead: s.transformDead, Lease: 5 * time.Minute})
+	r.Handle(JobSweepTransforms, queue.Handler{Run: s.runSweepTransforms, Lease: 5 * time.Minute})
 }
 
 // Schedules returns the periodic maintenance jobs.
@@ -211,6 +228,7 @@ func Schedules() []queue.Schedule {
 		{Kind: JobSweepUploads, Pool: queue.PoolMaintenance, Every: time.Minute},
 		{Kind: JobGCBlobs, Pool: queue.PoolMaintenance, Every: 5 * time.Minute},
 		{Kind: JobRetention, Pool: queue.PoolMaintenance, Every: time.Hour},
+		{Kind: JobSweepTransforms, Pool: queue.PoolMaintenance, Every: time.Minute},
 	}
 }
 
@@ -355,6 +373,8 @@ func renditionContentType(format string) string {
 		return "image/gif"
 	case "mp4":
 		return "video/mp4"
+	case "webm", "ogg", "m4a", "flac", "mp3":
+		return audio.ContentTypes[format]
 	case "m3u8":
 		return "application/vnd.apple.mpegurl"
 	case "json":

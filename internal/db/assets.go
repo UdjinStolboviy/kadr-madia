@@ -116,7 +116,7 @@ type AssetFilter struct {
 	NS         string   // "" = all namespaces (subject to Namespaces)
 	Namespaces []string // non-empty restricts when NS == ""
 	Kind       string   // "" = all
-	Status    string // "" = all except deleted
+	Status     string   // "" = all except deleted
 	// Cursor: return rows strictly after (CreatedBefore, IDBefore) in
 	// (created_at DESC, id DESC) order. Zero = from the newest.
 	CursorCreated int64
@@ -203,9 +203,11 @@ type Blob struct {
 	ThumbHash           []byte
 	DominantColor       *string
 	TotalBytes          int64
-	Refcount            int64
-	Status              string
-	CreatedAt           time.Time
+	// AudioJSON is the analysis document of audio blobs (nil for other kinds).
+	AudioJSON []byte
+	Refcount  int64
+	Status    string
+	CreatedAt time.Time
 }
 
 // Rendition is one stored file of a blob.
@@ -225,17 +227,20 @@ type Rendition struct {
 
 const blobCols = `id, project_id, storage_profile_id, visibility, preset_id, preset_version, source_sha256, kind,
 	original_bytes, original_width, original_height, original_content_type, original_key, duration_ms, thumbhash,
-	dominant_color, total_bytes, refcount, status, created_at`
+	dominant_color, total_bytes, refcount, status, created_at, audio_json`
 
 func scanBlob(row interface{ Scan(...any) error }) (*Blob, error) {
 	var b Blob
 	var w, h, dur sql.NullInt64
-	var ctype, okey, color sql.NullString
+	var ctype, okey, color, audioJSON sql.NullString
 	var created int64
 	if err := row.Scan(&b.ID, &b.ProjectID, &b.StorageProfileID, &b.Visibility, &b.PresetID, &b.PresetVersion,
 		&b.SourceSHA256, &b.Kind, &b.OriginalBytes, &w, &h, &ctype, &okey, &dur, &b.ThumbHash, &color, &b.TotalBytes,
-		&b.Refcount, &b.Status, &created); err != nil {
+		&b.Refcount, &b.Status, &created, &audioJSON); err != nil {
 		return nil, mapErr(err)
+	}
+	if audioJSON.Valid {
+		b.AudioJSON = []byte(audioJSON.String)
 	}
 	b.OriginalWidth, b.OriginalHeight, b.DurationMs = fromNullInt(w), fromNullInt(h), fromNullInt(dur)
 	b.OriginalContentType, b.OriginalKey, b.DominantColor = fromNullStr(ctype), fromNullStr(okey), fromNullStr(color)
@@ -250,12 +255,12 @@ func (s *Store) CreateBlob(ctx context.Context, b *Blob, rs []*Rendition) error 
 		_, err := tx.w.ExecContext(ctx,
 			`INSERT INTO blobs (id, project_id, storage_profile_id, visibility, preset_id, preset_version, source_sha256, kind,
 			  original_bytes, original_width, original_height, original_content_type, original_key, duration_ms, thumbhash,
-			  dominant_color, total_bytes, refcount, status, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			  dominant_color, total_bytes, refcount, status, created_at, audio_json)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			b.ID, b.ProjectID, b.StorageProfileID, b.Visibility, b.PresetID, b.PresetVersion, b.SourceSHA256, b.Kind,
 			b.OriginalBytes, nullInt(b.OriginalWidth), nullInt(b.OriginalHeight), nullStr(b.OriginalContentType),
 			nullStr(b.OriginalKey), nullInt(b.DurationMs), b.ThumbHash, nullStr(b.DominantColor), b.TotalBytes, b.Refcount,
-			b.Status, ms(b.CreatedAt))
+			b.Status, ms(b.CreatedAt), nullBytesAsStr(b.AudioJSON))
 		if err != nil {
 			return fmt.Errorf("create blob: %w", mapErr(err))
 		}
@@ -355,4 +360,11 @@ func (s *Store) ListRenditions(ctx context.Context, blobID string) ([]*Rendition
 // MoveAssetToBlob points a ready asset at another blob and visibility.
 func (s *Store) MoveAssetToBlob(ctx context.Context, id, blobID, visibility string) (bool, error) {
 	return s.execOne(ctx, `UPDATE assets SET blob_id = ?, visibility = ? WHERE id = ? AND status = 'ready'`, blobID, visibility, id)
+}
+
+func nullBytesAsStr(b []byte) any {
+	if len(b) == 0 {
+		return nil
+	}
+	return string(b)
 }

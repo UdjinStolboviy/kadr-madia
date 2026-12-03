@@ -50,6 +50,7 @@ Every product reinvents uploads, compression, previews, private links and garbag
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Host/LXC setup, systemd, R2, backups, monitoring, sizing |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) | Integrating a product with Kadr |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Milestones, exit criteria, scaling path |
+| [docs/M6-AUDIO-TRANSFORMS-PLAN.md](docs/M6-AUDIO-TRANSFORMS-PLAN.md) | Plan: audio, transient transforms, platform imports (M6) |
 | [docs/adr/](docs/adr/) | Architecture Decision Records |
 
 ## Stack

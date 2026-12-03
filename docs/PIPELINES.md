@@ -232,3 +232,38 @@ DOCX/XLSX/PPTX/ODF are ZIP containers already; they are stored unchanged (rewrit
 
 **Storage and delivery:** the document is the rendition `main` with `format` = `pdf`/`docx`/…; it is stored with its real `Content-Type` and `Content-Disposition: attachment; filename="…"; filename*=UTF-8''…`, so a document is downloaded, never rendered inline from the CDN origin (add a Transform Rule with `X-Content-Type-Options: nosniff` on `cdn.<domain>`; `kadr-edge` already sets it and honours the stored disposition, or `download` per URL). Dedup by SHA-256, quotas, public/private, visibility change, signed URLs and imports work like for media. Limits: 100 MB default (`limits.maxInputBytes`, max 5 GB); files over 16 MB (`KADR_MULTIPART_THRESHOLD_MB`) use multipart tickets like videos; ClamAV scanning is not built in.
 
+
+## 5. Audio (`kind: "audio"`)
+
+Decisions: [ADR-0019](adr/0019-audio-opus-first.md), plan: [M6 plan](M6-AUDIO-TRANSFORMS-PLAN.md). Voice, podcasts and music; Opus (WebM) is the main output because it is the smallest at any perceptual quality, FLAC is used only for lossless sources and AAC (M4A) is opt-in for old devices.
+
+**Inputs** (by content, never by name): mp3, aac/m4a, alac, opus, vorbis, flac, wav, aiff, caf, amr, wma, and the audio track of webm/mp4/mov/mkv. ffmpeg runs with `-protocol_whitelist file,pipe`, a format whitelist and no network.
+
+**Size rules** (applied after analysing the source, §2.2 of the plan):
+
+1. Near-mono stereo (side channel below `nearMonoThresholdDb`, default −40 dB) is encoded as mono; `channels` can force `mono`, `stereo` or `source`.
+2. The target bitrate never exceeds 0.8 × the bitrate of a lossy source, and never goes below the output's `minBitrate`.
+3. **Passthrough:** an Opus/AAC source already within the bitrate and loudness tolerance is remuxed, not re-encoded (no generation loss).
+4. **Keep source:** when the encode is not at least `minSavingsPercent` smaller, the source is stored as the main rendition.
+5. A lossy source is never turned into FLAC; unplayable codecs fall back to Opus 128k (64k mono).
+
+**Loudness:** `loudness.mode: "normalize"` (voice, podcasts) runs a two-pass EBU R128 `loudnorm` in linear mode to `targetLufs` (default −16, true peak −1.5, LRA 11); `"measure"` (music) only reports integrated LUFS, true peak and LRA in `asset.audio.loudness`.
+
+**Extras:** `tags: "music"` keeps title, artist, album, album artist, track, disc, year, genre and composer (nothing else, e.g. no comments or GPS-like fields), `"strip"` removes all; `cover` extracts the embedded picture and compresses it with the image engine (rendition `cover`, ThumbHash and dominant colour on the asset); `waveform` writes `waveform.json` and a 64-value `waveform_preview`; `filters.highpassHz` and `filters.trimSilence` are voice clean-ups.
+
+**Presets:** `audio-compact|balanced|quality` (the compression modes), `audio-voice`, `audio-podcast`, `audio-music`, `audio-lossless`. Keys: `{project}/audio/{yyyy}/{mm}/{blob}/main-opus-96k.webm`, `main-flac.flac`, `waveform.json`, `cover-*.avif`. Quota: `quota_audio_sec_month` (separate from video seconds); the jobs run in the `audio` pool.
+
+### Playback matrix (stage A0)
+
+The default presets store **Opus/WebM only**; an AAC/M4A `compat` output is opt-in per preset. This is the *provisional* decision of the rule in [plan §2.9](M6-AUDIO-TRANSFORMS-PLAN.md#29-stage-a0-playback-matrix-gate-before-defaults-are-frozen): it holds while Opus/WebM plays on the clients that make up ≥ 95 % of a product's audio traffic. The table lists what is expected from the vendors' documentation. **No cell has been verified on devices by the Kadr team yet**, so run the check below on your own client mix before relying on it.
+
+| Client | Opus/WebM | Opus/Ogg | AAC/M4A | FLAC |
+|---|---|---|---|---|
+| Chrome, Edge, Firefox (desktop, Android) | expected yes | expected yes | yes | yes |
+| Android WebView | expected yes | expected yes | yes | yes |
+| Safari macOS / iOS Safari 17+ | expected yes | verify | yes | yes |
+| iOS 16 Safari and WKWebView | verify (likely no) | likely no | yes | yes |
+| In-app browsers (Telegram, Instagram, Facebook) | verify (they follow the OS WebView) | verify | yes | verify |
+
+How to check (about an hour): upload one speech and one music file with a preset that has both `main` (Opus/WebM) and a `compat` AAC output, open the asset URL in `<audio controls>` on each client, press play, seek to the middle (this exercises Range requests through the CDN or kadr-edge) and note pass/fail. If a client that carries ≥ 5 % of your traffic fails Opus/WebM, add the `compat` output to `audio-podcast` and `audio-music` (about +50–70 % storage per asset). `@kadr/react` `KadrAudio` already offers both sources and the browser picks the first it can play, so adding `compat` later needs no client change.
+

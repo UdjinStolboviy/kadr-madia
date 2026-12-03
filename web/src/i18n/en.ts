@@ -20,6 +20,8 @@ import * as signing from "./messages/signing";
 import * as webhooks from "./messages/webhooks";
 import * as agents from "./messages/agents";
 import * as moderation from "./messages/moderation";
+import * as platform from "./messages/platform";
+import * as audio from "./messages/audio";
 
 export const en = {
   ...common.en,
@@ -44,4 +46,6 @@ export const en = {
   ...webhooks.en,
   ...agents.en,
   ...moderation.en,
+  ...platform.en,
+  ...audio.en,
 };

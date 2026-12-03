@@ -605,4 +605,27 @@ describe("multipart, signed URLs and imports", () => {
     expect(calls[0]!.url).toContain("/v1/imports/url");
     expect(JSON.parse(calls[1]!.init.body as string)).toMatchObject({ connection_id: "con_1", file_id: "f1" });
   });
+
+  it("creates, reads and deletes transient transforms", async () => {
+    const t = { id: "trf_1", status: "ready", kind: "audio", namespace: "org_1", keep: false, result_bytes: 10, created_at: "x", expires_at: "y",
+      files: [{ name: "main", format: "webm", bytes: 10, content_type: "audio/webm", url: "https://r2/x", url_expires_at: "z" }] };
+    const { fetch, calls } = mockFetch(json({ ...t, status: "queued" }, 202), json(t), json(t), json({ items: [t], next_cursor: null }), json(t), new Response(null, { status: 204 }));
+    const k = client(fetch);
+    const made = await k.transforms.create({ url: "https://x/a.mp3", preset: "audio-voice", namespace: "org_1", ttl: 120, noCache: true, platform: true });
+    expect(made.status).toBe("queued");
+    expect(JSON.parse(calls[0]!.init.body as string)).toMatchObject({ url: "https://x/a.mp3", no_cache: true, platform: true, ttl: 120 });
+    expect(calls[0]!.url).toContain("/v1/transforms");
+    const done = await k.transforms.waitUntilDone("trf_1", { intervalMs: 1 });
+    expect(done.resultBytes).toBe(10);
+    const c = await k.transforms.content("trf_1", 300);
+    expect(calls[2]!.url).toContain("/v1/transforms/trf_1/content?ttl=300");
+    expect(c.files?.[0]?.url).toBe("https://r2/x");
+    expect(c.files?.[0]?.urlExpiresAt).toBe("z");
+    expect(await k.transforms.list({ status: "ready" })).toHaveLength(1);
+    expect(calls[3]!.url).toContain("status=ready");
+    await k.transforms.keep("trf_1");
+    expect(calls[4]!.init.method).toBe("POST");
+    await k.transforms.delete("trf_1");
+    expect(calls[5]!.init.method).toBe("DELETE");
+  });
 });
