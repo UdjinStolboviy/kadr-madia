@@ -48,7 +48,7 @@ const probeTimeout = 15 * time.Second
 func Probe(ctx context.Context, tmpDir string) Report {
 	var r Report
 	var wg sync.WaitGroup
-	wg.Add(7)
+	wg.Add(9)
 	go func() {
 		defer wg.Done()
 		r.Vips = versionProbe(ctx, "vips", []string{"--version"}, func(out string) string {
