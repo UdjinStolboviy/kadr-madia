@@ -105,17 +105,25 @@ type PlatformInfo struct {
 // the operator; it runs without a shell, with a minimal environment, through
 // the EgressProxy, and never with cookies or accounts.
 type Platform struct {
-	Bin    string // default "yt-dlp"
-	Ffmpeg string // default "ffmpeg"
+	Bin string // explicit path; empty = the first existing of Candidates, else "yt-dlp" from PATH
+	// Candidates are checked on every use, so a binary installed or replaced
+	// while the server runs (kadr yt-dlp update) is picked up without a restart.
+	Candidates []string
+	Ffmpeg     string // default "ffmpeg"
 	// Nice wraps the process in nice(1) when set and available.
 	Nice bool
 }
 
 func (p *Platform) bin() string {
-	if p.Bin == "" {
-		return "yt-dlp"
+	if p.Bin != "" {
+		return p.Bin
 	}
-	return p.Bin
+	for _, c := range p.Candidates {
+		if _, err := os.Stat(c); err == nil {
+			return c
+		}
+	}
+	return "yt-dlp"
 }
 
 func (p *Platform) ffmpeg() string {

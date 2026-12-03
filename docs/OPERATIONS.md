@@ -166,7 +166,7 @@ it as `yt-dlp` with its version. yt-dlp breaks regularly when platforms change;
 update it (or do the first install) with `sudo kadr yt-dlp update` (downloads the release for the host CPU,
 verifies the published `SHA2-256SUMS`, runs `--version` on the download, then
 replaces the file atomically; a failed check leaves the old binary in place;
-`--bin PATH` for another location). The next download uses the new binary, no
+`--bin PATH` for another location). The server looks for the binary on every use, so the next download uses it with no
 restart. Failures show up as `platform_failed` on the asset or transform, and
 with Telegram alerts configured, ≥ 3 dead platform jobs in 15 minutes send a
 message that points at this command. Then an **owner** turns the feature on per project in *Project →

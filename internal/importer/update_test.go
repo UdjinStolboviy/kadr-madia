@@ -63,3 +63,20 @@ func TestUpdateVerifiesChecksumAndReplacesAtomically(t *testing.T) {
 		t.Fatalf("temp files left: %v", left)
 	}
 }
+
+func TestPlatformPicksUpABinaryInstalledLater(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "yt-dlp")
+	p := &Platform{Candidates: []string{path}}
+	if p.bin() == path {
+		t.Fatal("used a binary that does not exist yet")
+	}
+	if err := os.WriteFile(path, []byte("#!/bin/sh\necho 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if p.bin() != path || !p.Available() {
+		t.Fatalf("not picked up after install: %q", p.bin())
+	}
+	if (&Platform{Bin: "/x/y", Candidates: []string{path}}).bin() != "/x/y" {
+		t.Fatal("explicit Bin must win")
+	}
+}
