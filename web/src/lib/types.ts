@@ -855,6 +855,7 @@ export interface AgentRun {
 
 export interface PlatformSettings {
   installed: boolean;
+  updatable?: boolean;
   version?: string;
   enabled: boolean;
   enabled_at?: ISODateTime;
@@ -874,4 +875,15 @@ export interface EnablePlatformRequest {
   slug: string;
   password: string;
   totp_code?: string;
+}
+
+export interface TransformLimits {
+  max_active: number;
+  max_bytes: number;
+  max_ttl_sec: number;
+  defaults: { max_active: number; max_bytes: number; max_ttl_sec: number };
+  hard: { max_active: number; max_bytes: number; max_ttl_sec: number };
+  active: number;
+  bytes: number;
+  counts: Record<string, number>;
 }

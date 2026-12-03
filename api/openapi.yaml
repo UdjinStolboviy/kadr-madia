@@ -601,9 +601,15 @@ paths:
         and preset version exists, otherwise `202`.
 
         Scope: `transforms:write` (plus `imports:platform` for `platform: true`).
-        Limits: 8 unfinished transforms and 2 GiB of results per project (`429 transform_limit`).
+        Limits (defaults, adjustable per project in the admin console): 8 unfinished
+        transforms and 2 GiB of results (`429 transform_limit`). Platform links share one
+        cache entry per site and media id, whatever form the link has.
+
+        With `?wait=20s` the request is held until the transform is `ready` or `failed`
+        and answers `200`; if it is still running when the wait ends, `202`.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Wait"
       requestBody:
         required: true
         content:
@@ -666,7 +672,9 @@ paths:
       tags: [transforms]
       operationId: getTransform
       summary: Get a transform
-      description: "Scope: `transforms:read`."
+      description: "Scope: `transforms:read`. `?wait=` holds the request until the transform is `ready` or `failed`."
+      parameters:
+        - $ref: "#/components/parameters/Wait"
       responses:
         "200":
           description: OK.

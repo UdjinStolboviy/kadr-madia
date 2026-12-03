@@ -53,6 +53,7 @@ func sourceJSON(d SourceDoc) json.RawMessage { b, _ := json.Marshal(d); return b
 // PlatformSettingsView is what the admin console shows about the opt-in.
 type PlatformSettingsView struct {
 	Installed    bool     `json:"installed"`
+	Updatable    bool     `json:"updatable"` // the console can install a newer yt-dlp
 	Version      string   `json:"version,omitempty"`
 	Enabled      bool     `json:"enabled"`
 	EnabledAt    *string  `json:"enabled_at,omitempty"`
@@ -78,7 +79,7 @@ func (s *Service) PlatformSettings(ctx context.Context, projectID string) (*Plat
 	if err != nil {
 		return nil, err
 	}
-	v := &PlatformSettingsView{Installed: s.platform.Available(), Enabled: ps.Enabled(), EnabledAt: rfc3339p(ps.EnabledAt), EnabledBy: ps.EnabledBy,
+	v := &PlatformSettingsView{Installed: s.platform.Available(), Updatable: s.platform.CanUpdate(), Enabled: ps.Enabled(), EnabledAt: rfc3339p(ps.EnabledAt), EnabledBy: ps.EnabledBy,
 		AckVersion: ps.AckVersion, CurrentAck: PlatformAckVersion, DailyLimit: ps.DailyLimit, DownloadsDay: n}
 	for _, site := range importer.PlatformSites {
 		v.AllSites = append(v.AllSites, site.ID)
@@ -336,4 +337,16 @@ func (s *Service) TakedownSource(ctx context.Context, projectID string, m db.Sou
 		transforms++
 	}
 	return assets, transforms, nil
+}
+
+// UpdatePlatformBinary installs the latest yt-dlp release (admin action).
+func (s *Service) UpdatePlatformBinary(ctx context.Context) (*importer.UpdateResult, error) {
+	if !s.platform.CanUpdate() {
+		return nil, apiErr(http.StatusConflict, "platform_update_unavailable", "this server cannot update yt-dlp from the console; use `kadr yt-dlp update` on the host")
+	}
+	res, err := s.platform.Update(ctx)
+	if err != nil {
+		return nil, apiErr(http.StatusBadGateway, "platform_update_failed", "%v", err)
+	}
+	return res, nil
 }

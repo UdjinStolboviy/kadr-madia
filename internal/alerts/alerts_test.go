@@ -110,3 +110,32 @@ func TestDeadPlatformJobsPointAtYtDlpUpdate(t *testing.T) {
 		t.Fatalf("msgs: %v", r.msgs)
 	}
 }
+
+func TestPlatformBackoffAlertsOnceAndRecovers(t *testing.T) {
+	ctx := context.Background()
+	store := dbtest.Open(t)
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	p := &db.Project{ID: db.NewID(db.PrefixProject), Slug: "acme", Name: "Acme", Environment: "live", CreatedAt: now, UpdatedAt: now}
+	if err := store.CreateProject(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RecordPlatformRateLimit(ctx, p.ID, "youtube", now); err != nil {
+		t.Fatal(err)
+	}
+	r := &rec{}
+	clock := now
+	m := New(store, r, Thresholds{Now: func() time.Time { return clock }}, "test", nil)
+	m.Check(ctx)
+	if len(r.msgs) != 1 || !strings.Contains(r.msgs[0], "youtube is rate limiting") {
+		t.Fatalf("msgs: %v", r.msgs)
+	}
+	m.Check(ctx)
+	if len(r.msgs) != 1 {
+		t.Fatalf("repeated: %v", r.msgs)
+	}
+	clock = now.Add(7 * time.Hour) // the backoff has ended
+	m.Check(ctx)
+	if len(r.msgs) != 2 || !strings.Contains(r.msgs[1], "recovered") {
+		t.Fatalf("recovery: %v", r.msgs)
+	}
+}

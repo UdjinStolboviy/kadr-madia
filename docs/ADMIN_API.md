@@ -185,6 +185,17 @@ Audit actions: `webhook.create`, `webhook.delete`, `webhook.test`, `delivery.ret
 | POST | `/admin/api/projects/{id}/cloud-connections` | `{ provider: gdrive\|onedrive\|dropbox, token (rclone token JSON), account_label?, namespace? }` | `201` — the token is stored encrypted and never returned |
 | DELETE | `/admin/api/cloud-connections/{id}` | — | `204` (token wiped) |
 
+## Platform downloads and transforms (M6)
+
+| Endpoint | Role / action | |
+|---|---|---|
+| `GET /projects/{id}/platform-imports` | `projects:read` | opt-in state, yt-dlp version, `updatable` |
+| `POST …/platform-imports/enable` · `disable` · `PUT …/settings` | owner only (`platform:manage`, never grantable to agents) | enable needs the versioned two-checkbox confirmation, the typed slug and a password (+TOTP) |
+| `POST …/platform-imports/update-binary` | owner only | installs the latest yt-dlp release into `KADR_YTDLP_DIR` (default `bin/` beside the tmp dir, `/var/lib/kadr/bin`), checksum-verified, no restart; `409 platform_update_unavailable` when `KADR_YTDLP_BIN` pins a path; audit `system.yt_dlp.update` |
+| `POST …/platform-imports/takedown` | `assets:delete` | `{site, id?}` deletes every asset and transform from that source |
+| `GET` · `PUT /projects/{id}/transform-limits` | `projects:read` · `projects:write` | `{max_active, max_bytes, max_ttl_sec}` (0 = default; ceilings 64, 100 GiB, 7 days); the response adds `defaults`, `hard`, the current `active`/`bytes` load and `counts` per status |
+| `POST /projects/{id}/transforms/purge` | `assets:delete` | `{scope: "failed"\|"ready"\|"all", older_than_sec?}` deletes finished results now |
+
 ## Compression modes (per project)
 
 | Method | Path | Body | Response |

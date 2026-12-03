@@ -14,7 +14,7 @@ import { useT } from "@/i18n/react";
 import { errorMessage, isApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { PLATFORM_ACK_VERSION, canEnablePlatform } from "@/lib/platform";
-import { platformQuery, useDisablePlatform, useEnablePlatform, useTakedownPlatform } from "@/lib/queries";
+import { platformQuery, useDisablePlatform, useEnablePlatform, useTakedownPlatform, useUpdateYtDlp, transformLimitsQuery, useSetTransformLimits, usePurgeTransforms } from "@/lib/queries";
 import type { Project } from "@/lib/types";
 import { useRole } from "@/lib/use-role";
 
@@ -24,6 +24,7 @@ export function PlatformCard({ project }: { project: Project }) {
   const { isOwner, canManage } = useRole();
   const { data } = useQuery(platformQuery(project.id));
   const disable = useDisablePlatform(project.id);
+  const updateBinary = useUpdateYtDlp(project.id);
   const [open, setOpen] = useState(false);
   const [takedownOpen, setTakedownOpen] = useState(false);
 
@@ -55,6 +56,12 @@ export function PlatformCard({ project }: { project: Project }) {
         )}
         <div className="flex items-center justify-end gap-3">
           {!isOwner && !data.enabled && <span className="text-xs text-muted-foreground">{t("platform.ownerOnly")}</span>}
+          {data.updatable && (
+            <Button variant="outline" disabled={updateBinary.isPending || !isOwner} onClick={() => updateBinary.mutate()}>
+              {updateBinary.isPending && <Loader2 className="animate-spin" />}
+              {updateBinary.isPending ? t("platform.updating") : t("platform.update")}
+            </Button>
+          )}
           <Button variant="ghost" disabled={!canManage} onClick={() => setTakedownOpen(true)}>
             {t("platform.takedown")}
           </Button>
@@ -232,5 +239,98 @@ function TakedownDialog({ project, sites, open, onOpenChange }: { project: Proje
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const MIB = 1024 * 1024;
+
+/** Per-project limits of /v1/transforms results, plus a purge of finished ones. */
+export function TransformsCard({ project }: { project: Project }) {
+  const t = useT();
+  const { canManage } = useRole();
+  const { data } = useQuery(transformLimitsQuery(project.id));
+  const save = useSetTransformLimits(project.id);
+  const purge = usePurgeTransforms(project.id);
+  const [active, setActive] = useState<string | null>(null);
+  const [mib, setMib] = useState<string | null>(null);
+  const [minutes, setMinutes] = useState<string | null>(null);
+
+  if (!data) return null;
+  const vActive = active ?? String(data.max_active);
+  const vMib = mib ?? String(Math.round(data.max_bytes / MIB));
+  const vMin = minutes ?? String(Math.round(data.max_ttl_sec / 60));
+  const d = data.defaults;
+  const h = data.hard;
+  const dirty = active !== null || mib !== null || minutes !== null;
+
+  function submit() {
+    save.mutate(
+      { max_active: Number(vActive), max_bytes: Math.round(Number(vMib) * MIB), max_ttl_sec: Math.round(Number(vMin) * 60) },
+      {
+        onSuccess: () => {
+          setActive(null);
+          setMib(null);
+          setMinutes(null);
+        },
+      },
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">{t("platform.transformsTitle")}</CardTitle>
+        <CardDescription>{t("platform.transformsDesc")}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label={t("platform.limitActive")} htmlFor="tl-active">
+            <Input id="tl-active" type="number" min={1} max={h.max_active} value={vActive} onChange={(e) => setActive(e.target.value)} disabled={!canManage} />
+          </Field>
+          <Field label={t("platform.limitBytes")} htmlFor="tl-mib">
+            <Input id="tl-mib" type="number" min={1} max={Math.round(h.max_bytes / MIB)} value={vMib} onChange={(e) => setMib(e.target.value)} disabled={!canManage} />
+          </Field>
+          <Field label={t("platform.limitTtl")} htmlFor="tl-min">
+            <Input id="tl-min" type="number" min={1} max={Math.round(h.max_ttl_sec / 60)} value={vMin} onChange={(e) => setMinutes(e.target.value)} disabled={!canManage} />
+          </Field>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {t("platform.limitsHint", {
+            active: String(d.max_active),
+            mib: String(Math.round(d.max_bytes / MIB)),
+            min: String(Math.round(d.max_ttl_sec / 60)),
+            hactive: String(h.max_active),
+            hmib: String(Math.round(h.max_bytes / MIB)),
+            hmin: String(Math.round(h.max_ttl_sec / 60)),
+          })}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {t("platform.limitsLoad", {
+            active: String(data.active),
+            mib: String(Math.round(data.bytes / MIB)),
+            ready: String(data.counts.ready ?? 0),
+            failed: String(data.counts.failed ?? 0),
+          })}
+        </p>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button variant="ghost" disabled={!canManage || purge.isPending || !(data.counts.failed ?? 0)} onClick={() => purge.mutate({ scope: "failed" })}>
+            {t("platform.purgeFailedBtn")}
+          </Button>
+          <Button
+            variant="outline"
+            disabled={!canManage || purge.isPending || !((data.counts.ready ?? 0) + (data.counts.failed ?? 0))}
+            onClick={() => {
+              if (window.confirm(t("platform.purgeConfirm"))) purge.mutate({ scope: "all" });
+            }}
+          >
+            {t("platform.purgeAllBtn")}
+          </Button>
+          <Button disabled={!canManage || !dirty || save.isPending} onClick={submit}>
+            {save.isPending && <Loader2 className="animate-spin" />}
+            {t("platform.limitsSave")}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/UdjinStolboviy/kadr-madia/internal/auth"
 	"github.com/UdjinStolboviy/kadr-madia/internal/db"
+	"github.com/UdjinStolboviy/kadr-madia/internal/importer"
 	"github.com/UdjinStolboviy/kadr-madia/internal/pipeline"
 )
 
@@ -18,6 +19,25 @@ type platformPipeline struct {
 	enabled []pipeline.EnablePlatformInput
 	by      []string
 	off     int
+	updates int
+	limits  []db.TransformLimits
+	purges  []string
+}
+
+func (p *platformPipeline) UpdatePlatformBinary(context.Context) (*importer.UpdateResult, error) {
+	p.updates++
+	return &importer.UpdateResult{Old: "2026.01.01", New: "2026.12.01", Changed: true}, nil
+}
+func (p *platformPipeline) TransformLimitsOf(context.Context, string) (*pipeline.TransformLimitsView, error) {
+	return &pipeline.TransformLimitsView{MaxActive: 8}, nil
+}
+func (p *platformPipeline) SetTransformLimits(_ context.Context, _ string, l db.TransformLimits) error {
+	p.limits = append(p.limits, l)
+	return nil
+}
+func (p *platformPipeline) PurgeTransforms(_ context.Context, _, scope string, _ time.Duration) (int, error) {
+	p.purges = append(p.purges, scope)
+	return 3, nil
 }
 
 func (p *platformPipeline) PlatformSettings(context.Context, string) (*pipeline.PlatformSettingsView, error) {
@@ -95,5 +115,48 @@ func TestAgentsCannotEnablePlatformImports(t *testing.T) {
 	r := ae.admin.do("GET", "/admin/api/audit?actor_type=agent", nil, false)
 	if !strings.Contains(string(r.body), "agent.denied") {
 		t.Fatalf("denial not audited: %s", r.body)
+	}
+}
+
+func TestYtDlpUpdateLimitsAndPurgeRoutes(t *testing.T) {
+	pp := &platformPipeline{}
+	e := newEnvDev(t, nil, true, func(c *Config) { c.Pipeline = pp })
+	owner := &client{e: e}
+	owner.login(t, nil)
+	pid := owner.do("POST", "/admin/api/projects", map[string]any{"slug": "acme", "name": "Acme"}, true).json(t)["id"].(string)
+	base := "/admin/api/projects/" + pid
+
+	r := owner.do("POST", base+"/platform-imports/update-binary", nil, true)
+	if r.code != 200 || r.json(t)["new"] != "2026.12.01" || pp.updates != 1 {
+		t.Fatalf("update: %d %s", r.code, r.body)
+	}
+	if r := owner.do("PUT", base+"/transform-limits", map[string]any{"max_active": 12, "max_ttl_sec": 7200}, true); r.code != 200 || len(pp.limits) != 1 || pp.limits[0].MaxActive != 12 {
+		t.Fatalf("limits: %d %s %+v", r.code, r.body, pp.limits)
+	}
+	if r := owner.do("POST", base+"/transforms/purge", map[string]any{"scope": "failed"}, true); r.code != 200 || r.json(t)["deleted"].(float64) != 3 {
+		t.Fatalf("purge: %d %s", r.code, r.body)
+	}
+	entries, _ := e.store.ListAuditFiltered(context.Background(), db.AuditFilter{ProjectID: pid, Limit: 50})
+	var actions []string
+	for _, en := range entries {
+		actions = append(actions, en.Action)
+	}
+	got := strings.Join(actions, ",")
+	for _, want := range []string{"system.yt_dlp.update", "project.transform_limits.update", "project.transforms.purge"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s not audited: %s", want, got)
+		}
+	}
+
+	// Only the owner can install a binary.
+	hash, _ := auth.HashPassword(testPassword)
+	if err := e.store.CreateAdmin(context.Background(), &db.Admin{ID: db.NewID(db.PrefixAdmin), Email: "adm@example.com", PasswordHash: hash, Role: "admin", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	c := &client{e: e}
+	c.csrf = c.do("POST", "/admin/api/auth/login", map[string]any{"email": "adm@example.com", "password": testPassword}, false).json(t)["csrf_token"].(string)
+	expectProblem(t, c.do("POST", base+"/platform-imports/update-binary", nil, true), 403, "forbidden")
+	if pp.updates != 1 {
+		t.Fatal("a non-owner updated the binary")
 	}
 }

@@ -276,7 +276,7 @@ func TestProjectsKeysPresetsAndPublicPing(t *testing.T) {
 	// Default presets.
 	r = c.do("GET", "/admin/api/projects/"+pid+"/presets", nil, false)
 	items := r.json(t)["items"].([]any)
-	if len(items) != 23 {
+	if len(items) != 24 {
 		t.Fatalf("presets = %d", len(items))
 	}
 	slugs := map[string]map[string]any{}

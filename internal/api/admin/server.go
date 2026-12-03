@@ -26,6 +26,7 @@ import (
 	"github.com/UdjinStolboviy/kadr-madia/internal/crypto"
 	"github.com/UdjinStolboviy/kadr-madia/internal/db"
 	"github.com/UdjinStolboviy/kadr-madia/internal/edgepublish"
+	"github.com/UdjinStolboviy/kadr-madia/internal/importer"
 	"github.com/UdjinStolboviy/kadr-madia/internal/observability"
 	"github.com/UdjinStolboviy/kadr-madia/internal/pipeline"
 	"github.com/UdjinStolboviy/kadr-madia/internal/queue"
@@ -110,6 +111,11 @@ type AssetService interface {
 	DisablePlatformImports(ctx context.Context, projectID string) error
 	SetPlatformSites(ctx context.Context, projectID string, sites []string, dailyLimit int) error
 	TakedownSource(ctx context.Context, projectID string, m db.SourceMatch) (assets, transforms int, err error)
+	UpdatePlatformBinary(ctx context.Context) (*importer.UpdateResult, error)
+	// Transient transforms: per-project limits and cleanup.
+	TransformLimitsOf(ctx context.Context, projectID string) (*pipeline.TransformLimitsView, error)
+	SetTransformLimits(ctx context.Context, projectID string, l db.TransformLimits) error
+	PurgeTransforms(ctx context.Context, projectID, scope string, olderThan time.Duration) (int, error)
 }
 
 // Server is the admin HTTP handler.

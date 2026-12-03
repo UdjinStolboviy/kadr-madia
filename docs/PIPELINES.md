@@ -251,7 +251,7 @@ Decisions: [ADR-0019](adr/0019-audio-opus-first.md), plan: [M6 plan](M6-AUDIO-TR
 
 **Extras:** `tags: "music"` keeps title, artist, album, album artist, track, disc, year, genre and composer (nothing else, e.g. no comments or GPS-like fields), `"strip"` removes all; `cover` extracts the embedded picture and compresses it with the image engine (rendition `cover`, ThumbHash and dominant colour on the asset); `waveform` writes `waveform.json` and a 64-value `waveform_preview`; `filters.highpassHz` and `filters.trimSilence` are voice clean-ups.
 
-**Presets:** `audio-compact|balanced|quality` (the compression modes), `audio-voice`, `audio-podcast`, `audio-music`, `audio-lossless`. Keys: `{project}/audio/{yyyy}/{mm}/{blob}/main-opus-96k.webm`, `main-flac.flac`, `waveform.json`, `cover-*.avif`. Quota: `quota_audio_sec_month` (separate from video seconds); the jobs run in the `audio` pool.
+**Presets:** `audio-compact|balanced|quality` (the compression modes), `audio-voice`, `audio-messenger` (the voice preset plus a second `messenger` output, Opus in Ogg `main-opus-24k.ogg`, for products that forward voice notes to Telegram, WhatsApp or Signal), `audio-podcast`, `audio-music`, `audio-lossless`. Keys: `{project}/audio/{yyyy}/{mm}/{blob}/main-opus-96k.webm`, `main-flac.flac`, `waveform.json`, `cover-*.avif`. Quota: `quota_audio_sec_month` (separate from video seconds); the jobs run in the `audio` pool.
 
 ### Playback matrix (stage A0)
 

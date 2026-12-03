@@ -13,6 +13,7 @@ import type {
   EnablePlatformRequest,
   ModerationSettings,
   PlatformSettings,
+  TransformLimits,
   ScheduleInput,
   Moderation,
   ModerationItem,
@@ -1076,6 +1077,36 @@ on("POST", "/projects/:id/platform-imports/takedown", ({ params, body }) => {
   }
   audit("project.platform_imports.takedown", p.id, p.id, { site: b.site, id: b.id ?? "", assets: 0, transforms: 0 });
   return json(200, { assets_deleted: 0, transforms_deleted: 0 });
+});
+
+on("POST", "/projects/:id/platform-imports/update-binary", ({ params }) => {
+  const p = findProject(params[0]!);
+  const st = { ...platformState(p.id), version: "2026.12.01" };
+  mockPlatform.set(p.id, st);
+  audit("system.yt_dlp.update", p.id, p.id, { old: "2026.11.30", new: "2026.12.01" });
+  return json(200, { old: "2026.11.30", new: "2026.12.01", changed: true });
+});
+
+const mockTransformLimits = new Map<string, { max_active: number; max_bytes: number; max_ttl_sec: number }>();
+function limitsView(id: string): TransformLimits {
+  const cur = mockTransformLimits.get(id) ?? { max_active: 8, max_bytes: 2147483648, max_ttl_sec: 86400 };
+  return { ...cur, defaults: { max_active: 8, max_bytes: 2147483648, max_ttl_sec: 86400 }, hard: { max_active: 64, max_bytes: 107374182400, max_ttl_sec: 604800 },
+    active: 0, bytes: 5242880, counts: { ready: 3, failed: 2, expired: 14 } };
+}
+on("GET", "/projects/:id/transform-limits", ({ params }) => {
+  findProject(params[0]!);
+  return json(200, limitsView(params[0]!));
+});
+on("PUT", "/projects/:id/transform-limits", ({ params, body }) => {
+  const p = findProject(params[0]!);
+  mockTransformLimits.set(p.id, body as { max_active: number; max_bytes: number; max_ttl_sec: number });
+  audit("project.transform_limits.update", p.id, p.id, body);
+  return json(200, limitsView(p.id));
+});
+on("POST", "/projects/:id/transforms/purge", ({ params, body }) => {
+  const p = findProject(params[0]!);
+  audit("project.transforms.purge", p.id, p.id, body);
+  return json(200, { deleted: 2 });
 });
 
 const mockModerationSettings = new Map<string, ModerationSettings>();

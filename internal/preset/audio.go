@@ -363,8 +363,8 @@ func AudioPurposePresets() []DefaultPreset {
 	return out
 }
 
-// audioPresets returns the seven built-in audio presets (three modes plus
-// four purpose presets).
+// audioPresets returns the eight built-in audio presets (three modes plus
+// five purpose presets).
 func audioPresets() []struct {
 	slug, kind, desc string
 	params           any
@@ -387,6 +387,15 @@ func audioPresets() []struct {
 		mode(ModeQuality, "Quality: transparent audio", "160k", "80k"),
 		{"audio-voice", "audio", "Voice messages and calls", AudioParams{
 			Kind: "audio", Outputs: []AudioOutput{opusOut("main", "24k", "24k", "12k", "voip")},
+			Channels: AudioChannelsMono, NearMonoThresholdDb: -40, Loudness: norm,
+			Filters:     AudioFilters{HighpassHz: 80, TrimSilence: &AudioSilence{ThresholdDb: -50, KeepSec: 0.3}},
+			Passthrough: true, MinSavingsPercent: 5, Tags: AudioTagsStrip, Waveform: defaultWaveform, Limits: defaultAudioLimits,
+		}},
+		{"audio-messenger", "audio", "Voice messages that are also forwarded to messengers (extra Opus/Ogg file)", AudioParams{
+			Kind: "audio", Outputs: []AudioOutput{
+				opusOut("main", "24k", "24k", "12k", "voip"),
+				{Name: "messenger", Codec: AudioCodecOpus, Container: "ogg", Bitrate: "24k", MonoBitrate: "24k", MinBitrate: "12k", Application: "voip"},
+			},
 			Channels: AudioChannelsMono, NearMonoThresholdDb: -40, Loudness: norm,
 			Filters:     AudioFilters{HighpassHz: 80, TrimSilence: &AudioSilence{ThresholdDb: -50, KeepSec: 0.3}},
 			Passthrough: true, MinSavingsPercent: 5, Tags: AudioTagsStrip, Waveform: defaultWaveform, Limits: defaultAudioLimits,

@@ -23,10 +23,10 @@ import (
 // Limits of transient transforms (docs/adr/0020-transient-transforms.md).
 const (
 	TransformDefaultTTL   = time.Hour
-	TransformMaxTTL       = 24 * time.Hour
+	TransformMaxTTL       = 24 * time.Hour // default maximum ttl
 	TransformKeepTTL      = 7 * 24 * time.Hour
-	TransformMaxActive    = 8       // unfinished transforms per project
-	TransformMaxBytes     = 2 << 30 // result bytes held per project
+	TransformMaxActive    = 8       // default: unfinished transforms per project
+	TransformMaxBytes     = 2 << 30 // default: result bytes held per project
 	TransformMinSignTTL   = time.Minute
 	TransformMaxSignTTL   = time.Hour
 	TransformDefaultSign  = 15 * time.Minute
@@ -142,17 +142,27 @@ func (s *Service) CreateTransform(ctx context.Context, projectID string, in Tran
 		ref = platformPrefix + ref
 		src = SourceDoc{Type: "platform", URL: src.URL, Platform: &PlatformSource{Site: importer.SiteID(in.URL), URL: src.URL}}
 	}
-	ttl := TransformDefaultTTL
+	lim, err := s.effectiveTransformLimits(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	ttl := min(TransformDefaultTTL, lim.MaxTTL)
 	if in.TTL != 0 {
 		ttl = time.Duration(in.TTL) * time.Second
-		if ttl < time.Minute || ttl > TransformMaxTTL {
-			errs["ttl"] = "must be between 60 and 86400 seconds"
+		if ttl < time.Minute || ttl > lim.MaxTTL {
+			errs["ttl"] = fmt.Sprintf("must be between 60 and %d seconds", int(lim.MaxTTL/time.Second))
 		}
 	}
 	if len(errs) > 0 {
 		return nil, validationErr(errs)
 	}
-	key := transformCacheKey(c.ns, ref, c.preset.ID, c.preset.CurrentVersion)
+	// One cache entry per media: platform links are reduced to the site and
+	// media id, so youtu.be, watch?v= and shorts links of a video share a result.
+	cacheRef := ref
+	if in.Platform {
+		cacheRef = platformPrefix + importer.CanonicalPlatformURL(in.URL)
+	}
+	key := transformCacheKey(c.ns, cacheRef, c.preset.ID, c.preset.CurrentVersion)
 	now := s.now()
 	if !in.NoCache {
 		if t, err := s.store.FindCachedTransform(ctx, projectID, key, now); err == nil {
@@ -176,10 +186,10 @@ func (s *Service) CreateTransform(ctx context.Context, projectID string, in Tran
 		if err != nil {
 			return err
 		}
-		if load.Active >= TransformMaxActive {
-			return apiErr(http.StatusTooManyRequests, CodeTransformLimit, "at most %d transforms can run at once; try again shortly", TransformMaxActive)
+		if load.Active >= int64(lim.MaxActive) {
+			return apiErr(http.StatusTooManyRequests, CodeTransformLimit, "at most %d transforms can run at once; try again shortly", lim.MaxActive)
 		}
-		if load.Bytes >= TransformMaxBytes {
+		if load.Bytes >= lim.MaxBytes {
 			return apiErr(http.StatusTooManyRequests, CodeTransformLimit, "finished transforms hold %d bytes; delete some or wait for them to expire", load.Bytes)
 		}
 		if err := tx.CreateTransform(ctx, t); err != nil {
@@ -519,7 +529,9 @@ func (s *Service) runTransform(ctx context.Context, j *queue.Job) error {
 	}
 	if !settled { // deleted while it ran
 		cleanup()
+		return nil
 	}
+	s.notifier.publish(t.ID)
 	return nil
 }
 
@@ -548,5 +560,7 @@ func (s *Service) transformDead(ctx context.Context, j *queue.Job, cause error) 
 	})
 	if err != nil {
 		s.log.Error("mark transform failed", "transform_id", t.ID, "err", err)
+		return
 	}
+	s.notifier.publish(t.ID)
 }

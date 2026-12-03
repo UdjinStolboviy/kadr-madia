@@ -22,6 +22,7 @@ import type {
   ApiErrorCode,
   EnablePlatformRequest,
   PlatformSettings,
+  TransformLimits,
   ApiKey,
   Asset,
   AssetFilters,
@@ -402,8 +403,18 @@ export const api = {
     disable: (projectId: string) => request<PlatformSettings>(`/projects/${enc(projectId)}/platform-imports/disable`, { method: "POST" }),
     setSettings: (projectId: string, body: { sites: string[]; daily_limit: number }) =>
       request<PlatformSettings>(`/projects/${enc(projectId)}/platform-imports/settings`, { method: "PUT", body }),
+    updateBinary: (projectId: string) =>
+      request<{ old: string; new: string; changed: boolean }>(`/projects/${enc(projectId)}/platform-imports/update-binary`, { method: "POST" }),
     takedown: (projectId: string, body: { site: string; id?: string }) =>
       request<{ assets_deleted: number; transforms_deleted: number }>(`/projects/${enc(projectId)}/platform-imports/takedown`, { method: "POST", body }),
+  },
+
+  transformLimits: {
+    get: (projectId: string) => request<TransformLimits>(`/projects/${enc(projectId)}/transform-limits`),
+    set: (projectId: string, body: { max_active: number; max_bytes: number; max_ttl_sec: number }) =>
+      request<TransformLimits>(`/projects/${enc(projectId)}/transform-limits`, { method: "PUT", body }),
+    purge: (projectId: string, body: { scope: "failed" | "ready" | "all"; older_than_sec?: number }) =>
+      request<{ deleted: number }>(`/projects/${enc(projectId)}/transforms/purge`, { method: "POST", body }),
   },
 
   oauth: {

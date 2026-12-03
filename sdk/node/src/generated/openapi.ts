@@ -295,7 +295,12 @@ export interface paths {
          *     and preset version exists, otherwise `202`.
          *
          *     Scope: `transforms:write` (plus `imports:platform` for `platform: true`).
-         *     Limits: 8 unfinished transforms and 2 GiB of results per project (`429 transform_limit`).
+         *     Limits (defaults, adjustable per project in the admin console): 8 unfinished
+         *     transforms and 2 GiB of results (`429 transform_limit`). Platform links share one
+         *     cache entry per site and media id, whatever form the link has.
+         *
+         *     With `?wait=20s` the request is held until the transform is `ready` or `failed`
+         *     and answers `200`; if it is still running when the wait ends, `202`.
          */
         post: operations["createTransform"];
         delete?: never;
@@ -315,7 +320,7 @@ export interface paths {
         };
         /**
          * Get a transform
-         * @description Scope: `transforms:read`.
+         * @description Scope: `transforms:read`. `?wait=` holds the request until the transform is `ready` or `failed`.
          */
         get: operations["getTransform"];
         put?: never;
@@ -1938,7 +1943,10 @@ export interface operations {
     };
     createTransform: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description How long to wait for processing — a duration (`5s`, `1500ms`) or seconds (`5`). Default `0`, capped at `30s`. */
+                wait?: components["parameters"]["Wait"];
+            };
             header?: {
                 /** @description 1–255 printable ASCII characters, unique per logical request. */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
@@ -2002,7 +2010,10 @@ export interface operations {
     };
     getTransform: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description How long to wait for processing — a duration (`5s`, `1500ms`) or seconds (`5`). Default `0`, capped at `30s`. */
+                wait?: components["parameters"]["Wait"];
+            };
             header?: never;
             path: {
                 transform_id: string;

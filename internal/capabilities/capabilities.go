@@ -85,7 +85,9 @@ func Probe(ctx context.Context, tmpDir string) Report {
 	go func() {
 		defer wg.Done()
 		parse := func(out string) string { return strings.TrimSpace(firstLine(out)) } // "2026.11.30"
-		if _, err := os.Stat(YtDlpPinnedPath); err == nil {
+		if managed := filepath.Join(filepath.Dir(tmpDir), "bin", "yt-dlp"); fileExists(managed) {
+			r.YtDlp = versionProbe(ctx, managed, []string{"--version"}, parse)
+		} else if fileExists(YtDlpPinnedPath) {
 			r.YtDlp = versionProbe(ctx, YtDlpPinnedPath, []string{"--version"}, parse)
 		} else {
 			r.YtDlp = versionProbe(ctx, "yt-dlp", []string{"--version"}, parse)
@@ -293,3 +295,5 @@ func (h *Holder) Get() Report {
 	defer h.mu.RUnlock()
 	return h.report
 }
+
+func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }

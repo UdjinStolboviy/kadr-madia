@@ -290,6 +290,11 @@ export interface TransformInput {
   /** Download the page with yt-dlp (see `ImportUrlInput.platform`). */
   platform?: boolean;
   metadata?: Record<string, unknown>;
+  /**
+   * Hold the request until the transform is `ready` or `failed` (seconds or a
+   * duration such as `"20s"`, capped at 30 s by the server). Not sent in the body.
+   */
+  wait?: number | string;
 }
 
 export interface WaitForTransformOptions {

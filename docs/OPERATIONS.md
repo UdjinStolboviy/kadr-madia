@@ -62,7 +62,8 @@ KADR_POOL_VIDEO=1
 KADR_POOL_FILE=1                         # document jobs (PDF optimisation)
 KADR_POOL_AUDIO=2                        # audio jobs (Opus/AAC/FLAC encodes; light on CPU)
 KADR_PLATFORM_CONCURRENCY=1              # parallel yt-dlp downloads (platform imports, off until an owner enables them per project)
-# KADR_YTDLP_BIN=/opt/kadr/bin/yt-dlp    # default: this path when present, else yt-dlp from PATH
+# KADR_YTDLP_BIN=/opt/kadr/bin/yt-dlp    # pins one binary (then the console cannot update it); default: bin/ below, else /opt/kadr/bin/yt-dlp, else PATH
+# KADR_YTDLP_DIR=/var/lib/kadr/bin       # where Settings → Update yt-dlp installs (default: bin/ beside KADR_TMP_DIR)
 KADR_MULTIPART_THRESHOLD_MB=16           # non-image files ≥ threshold use MULTIPART (range 5–5120)
 KADR_MULTIPART_PART_SIZE_MB=8            # multipart part size (range 5–512)
 KADR_MULTIPART_SESSION_HOURS=24          # multipart resume session TTL (range 1–168)
@@ -169,7 +170,10 @@ replaces the file atomically; a failed check leaves the old binary in place;
 `--bin PATH` for another location). The server looks for the binary on every use, so the next download uses it with no
 restart. Failures show up as `platform_failed` on the asset or transform, and
 with Telegram alerts configured, ≥ 3 dead platform jobs in 15 minutes send a
-message that points at this command. Then an **owner** turns the feature on per project in *Project →
+message that points at this command. The owner can also press **Update yt-dlp** in
+Project → Settings: it installs into `KADR_YTDLP_DIR` (writable by the service, so no
+sudo) and takes precedence over `/opt/kadr/bin/yt-dlp`. A site that keeps answering
+429 also raises a Telegram alert (`platform_backoff`, once, with a recovery message). Then an **owner** turns the feature on per project in *Project →
 Settings → Downloads from video and audio platforms* (warning, two checkboxes,
 typed slug, password). Every enable, disable, settings change and takedown is in
 the audit log. All yt-dlp traffic goes through a per-job loopback proxy that

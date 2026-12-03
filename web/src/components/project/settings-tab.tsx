@@ -9,7 +9,7 @@ import { z } from "zod";
 import { Field, KeyValue, RelativeTime } from "@/components/common";
 import { StorageSelect, UsageBar } from "@/components/project-form";
 import { NO_STORAGE, quotaSchema, validateOrigin } from "@/lib/forms";
-import { PlatformCard } from "@/components/project/platform-card";
+import { PlatformCard, TransformsCard } from "@/components/project/platform-card";
 import { TagInput } from "@/components/tag-input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -151,6 +151,7 @@ export function SettingsTab({ project }: { project: Project }) {
         </Card>
 
         <PlatformCard project={project} />
+        <TransformsCard project={project} />
 
         <Card className={project.disabled ? "border-warning/40" : "border-destructive/25"}>
           <CardHeader>

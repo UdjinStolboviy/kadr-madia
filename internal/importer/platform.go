@@ -109,6 +109,11 @@ type Platform struct {
 	// Candidates are checked on every use, so a binary installed or replaced
 	// while the server runs (kadr yt-dlp update) is picked up without a restart.
 	Candidates []string
+	// ManagedPath is where the admin console's "update" action installs a
+	// binary (a directory the service user may write). It wins over Candidates.
+	ManagedPath string
+	// ReleaseURL overrides DefaultReleaseURL (tests).
+	ReleaseURL string
 	Ffmpeg     string // default "ffmpeg"
 	// Nice wraps the process in nice(1) when set and available.
 	Nice bool
@@ -117,6 +122,11 @@ type Platform struct {
 func (p *Platform) bin() string {
 	if p.Bin != "" {
 		return p.Bin
+	}
+	if p.ManagedPath != "" {
+		if _, err := os.Stat(p.ManagedPath); err == nil {
+			return p.ManagedPath
+		}
 	}
 	for _, c := range p.Candidates {
 		if _, err := os.Stat(c); err == nil {
@@ -340,4 +350,20 @@ func IsPlatformError(err error) (*PlatformError, bool) {
 		return pe, true
 	}
 	return nil, false
+}
+
+// CanUpdate reports whether Update has a place to install to.
+func (p *Platform) CanUpdate() bool { return p != nil && p.ManagedPath != "" }
+
+// Update installs the latest yt-dlp release at ManagedPath (checksum-verified,
+// atomic); the next run uses it without a restart.
+func (p *Platform) Update(ctx context.Context) (*UpdateResult, error) {
+	if !p.CanUpdate() {
+		return nil, errors.New("this server has no writable location for yt-dlp updates")
+	}
+	url := p.ReleaseURL
+	if url == "" {
+		url = DefaultReleaseURL
+	}
+	return Update(ctx, nil, url, p.ManagedPath)
 }

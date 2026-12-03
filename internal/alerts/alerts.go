@@ -164,6 +164,13 @@ func (m *Monitor) Check(ctx context.Context) {
 			firing["dead_"+pool] = msg
 		}
 	}
+	if rows, err := m.store.ListActivePlatformBackoffs(ctx, now); err == nil {
+		for _, b := range rows {
+			firing["platform_backoff_"+b.ProjectID+"_"+b.Site] = fmt.Sprintf(
+				"%s is rate limiting this server (project %s, %d failures in a row); platform downloads from it are paused until %s UTC. If this repeats, update yt-dlp (`kadr yt-dlp update`) or reduce the daily limit",
+				b.Site, b.ProjectID, b.Failures, b.Until.Format("15:04"))
+		}
+	}
 	if m.th.DiskFree != nil {
 		if free, err := m.th.DiskFree(); err == nil && free < m.th.DiskFreeBytes {
 			firing["disk"] = fmt.Sprintf("only %d MiB free on the tmp disk", free>>20)

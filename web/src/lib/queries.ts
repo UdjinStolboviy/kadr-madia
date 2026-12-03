@@ -59,6 +59,7 @@ export const qk = {
   agentSettings: ["agents", "settings"] as const,
   approvals: ["agent-approvals"] as const,
   moderation: (projectId: string) => ["projects", projectId, "moderation"] as const,
+  transformLimits: (projectId: string) => ["projects", projectId, "transform-limits"] as const,
   platform: (projectId: string) => ["projects", projectId, "platform-imports"] as const,
   moderationSettings: (projectId: string) => ["projects", projectId, "moderation-settings"] as const,
   oauthGrant: (id: string) => ["oauth", "grants", id] as const,
@@ -137,6 +138,9 @@ export const agentSettingsQuery = queryOptions({
   queryFn: () => api.agents.settings(),
   refetchInterval: 30_000,
 });
+
+export const transformLimitsQuery = (projectId: string) =>
+  queryOptions({ queryKey: qk.transformLimits(projectId), queryFn: () => api.transformLimits.get(projectId) });
 
 export const platformQuery = (projectId: string) =>
   queryOptions({ queryKey: qk.platform(projectId), queryFn: () => api.platform.get(projectId) });
@@ -609,6 +613,45 @@ export function useEnablePlatform(projectId: string) {
       qc.setQueryData(qk.platform(projectId), res);
       void qc.invalidateQueries({ queryKey: qk.audit });
     },
+  });
+}
+
+export function useUpdateYtDlp(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.platform.updateBinary(projectId),
+    onSuccess: (res) => {
+      toast.success(res.changed ? t("platform.updatedToast", { old: res.old || "—", next: res.new }) : t("platform.upToDateToast", { version: res.new }));
+      void qc.invalidateQueries({ queryKey: qk.platform(projectId) });
+      void qc.invalidateQueries({ queryKey: qk.audit });
+    },
+    onError: onErrorToast("platform.updateFailed"),
+  });
+}
+
+export function useSetTransformLimits(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { max_active: number; max_bytes: number; max_ttl_sec: number }) => api.transformLimits.set(projectId, body),
+    onSuccess: (res) => {
+      qc.setQueryData(qk.transformLimits(projectId), res);
+      toast.success(t("platform.limitsSaved"));
+      void qc.invalidateQueries({ queryKey: qk.audit });
+    },
+    onError: onErrorToast("platform.limitsFailed"),
+  });
+}
+
+export function usePurgeTransforms(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { scope: "failed" | "ready" | "all"; older_than_sec?: number }) => api.transformLimits.purge(projectId, body),
+    onSuccess: (res) => {
+      toast.success(t("platform.purged", { n: String(res.deleted) }));
+      void qc.invalidateQueries({ queryKey: qk.transformLimits(projectId) });
+      void qc.invalidateQueries({ queryKey: qk.audit });
+    },
+    onError: onErrorToast("platform.purgeFailedErr"),
   });
 }
 

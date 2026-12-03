@@ -628,4 +628,15 @@ describe("multipart, signed URLs and imports", () => {
     await k.transforms.delete("trf_1");
     expect(calls[5]!.init.method).toBe("DELETE");
   });
+
+  it("holds transform requests with wait and keeps it out of the body", async () => {
+    const t = { id: "trf_2", status: "ready", kind: "audio", namespace: "org_1", keep: false, created_at: "x", expires_at: "y" };
+    const { fetch, calls } = mockFetch(json(t), json(t));
+    const k = client(fetch);
+    await k.transforms.create({ url: "https://x/a.mp3", preset: "audio-voice", namespace: "org_1", wait: 20 });
+    expect(calls[0]!.url).toContain("/v1/transforms?wait=20s");
+    expect(JSON.parse(calls[0]!.init.body as string)).not.toHaveProperty("wait");
+    await k.transforms.get("trf_2", { wait: "5s" });
+    expect(calls[1]!.url).toContain("/v1/transforms/trf_2?wait=5s");
+  });
 });

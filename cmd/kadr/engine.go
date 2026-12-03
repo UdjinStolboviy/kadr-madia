@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"path/filepath"
 	"time"
 
 	"github.com/UdjinStolboviy/kadr-madia/internal/capabilities"
@@ -82,7 +83,10 @@ func newAudioEngine(log *slog.Logger) audio.Engine {
 // newPlatform builds the yt-dlp runner: KADR_YTDLP_BIN, else the pinned binary
 // in /opt/kadr/bin when present, else yt-dlp from PATH. Whether platform
 // downloads are available at all is decided per project by an owner (ADR 0021).
-func newPlatform(bin string) *importer.Platform {
-	// The pinned path is checked on every use, not once at start-up.
-	return &importer.Platform{Bin: bin, Candidates: []string{capabilities.YtDlpPinnedPath}}
+func newPlatform(bin, dir string) *importer.Platform {
+	p := &importer.Platform{Bin: bin, Candidates: []string{capabilities.YtDlpPinnedPath}}
+	if bin == "" && dir != "" { // an explicit KADR_YTDLP_BIN is never overridden
+		p.ManagedPath = filepath.Join(dir, "yt-dlp")
+	}
+	return p
 }

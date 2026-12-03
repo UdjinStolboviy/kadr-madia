@@ -38,6 +38,7 @@ type Config struct {
 	PoolFile                int
 	PoolAudio               int
 	PoolPlatform            int           // KADR_PLATFORM_CONCURRENCY: parallel yt-dlp downloads (default 1)
+	YtDlpDir                string        // KADR_YTDLP_DIR: where the console installs yt-dlp updates (default: bin/ next to the tmp dir)
 	YtDlpBin                string        // KADR_YTDLP_BIN (default /opt/kadr/bin/yt-dlp when present, else yt-dlp from PATH)
 	VideoAV1LP              int           // KADR_VIDEO_AV1_LP: SVT-AV1 level of parallelism (0 = auto); lower uses less memory
 	VideoHW                 string        // auto | vaapi | off
@@ -151,6 +152,9 @@ func Load(getenv Getenv) (*Config, error) {
 		return nil, err
 	}
 	c.YtDlpBin = getenv("KADR_YTDLP_BIN")
+	if c.YtDlpDir = getenv("KADR_YTDLP_DIR"); c.YtDlpDir == "" && c.TmpDir != "" {
+		c.YtDlpDir = filepath.Join(filepath.Dir(c.TmpDir), "bin")
+	}
 	if c.DeliveryStreams, err = intEnv(getenv, "KADR_DELIVERY_MAX_STREAMS", 64); err != nil || c.DeliveryStreams < 1 || c.DeliveryStreams > 10000 {
 		if err == nil {
 			err = fmt.Errorf("KADR_DELIVERY_MAX_STREAMS must be 1–10000")

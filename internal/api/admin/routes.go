@@ -203,6 +203,10 @@ func apiRoutes() []route {
 		{"POST", "/projects/{id}/platform-imports/enable", access.PlatformManage, scopeProject, nil, h((*Server).handleEnablePlatform)},
 		{"POST", "/projects/{id}/platform-imports/disable", access.PlatformManage, scopeProject, nil, h((*Server).handleDisablePlatform)},
 		{"PUT", "/projects/{id}/platform-imports/settings", access.PlatformManage, scopeProject, nil, h((*Server).handlePlatformSettings)},
+		{"POST", "/projects/{id}/platform-imports/update-binary", access.PlatformManage, scopeProject, nil, h((*Server).handleUpdatePlatformBinary)},
+		{"GET", "/projects/{id}/transform-limits", access.ProjectsRead, scopeProject, nil, h((*Server).handleGetTransformLimits)},
+		{"PUT", "/projects/{id}/transform-limits", access.ProjectsWrite, scopeProject, nil, h((*Server).handleSetTransformLimits)},
+		{"POST", "/projects/{id}/transforms/purge", access.AssetsDelete, scopeProject, nil, h((*Server).handlePurgeTransforms)},
 		{"POST", "/projects/{id}/platform-imports/takedown", access.AssetsDelete, scopeProject, nil, h((*Server).handlePlatformTakedown)},
 
 		// OAuth consent (MCP clients such as claude.ai connectors).

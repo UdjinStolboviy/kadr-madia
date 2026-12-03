@@ -363,13 +363,15 @@ class Transforms {
    * result temporarily. `cached: true` means an existing result was returned.
    */
   async create(input: TransformInput, options: IdempotentRequestOptions = {}): Promise<Transform> {
-    const res = await this.http.request({ method: "POST", path: route("/v1/transforms"), json: toWire(input), ...options });
+    const { wait, ...body } = input;
+    const res = await this.http.request({ method: "POST", path: route("/v1/transforms"), query: { wait: formatWait(wait) }, json: toWire(body), ...options });
     return fromWire<Transform>(res.body);
   }
 
-  /** `GET /v1/transforms/{id}` */
-  async get(id: string, options: RequestOptions = {}): Promise<Transform> {
-    const res = await this.http.request({ method: "GET", path: route("/v1/transforms/{transform_id}", { transform_id: id }), ...options });
+  /** `GET /v1/transforms/{id}` — `wait` holds the request until the transform settles. */
+  async get(id: string, options: RequestOptions & { wait?: number | string } = {}): Promise<Transform> {
+    const { wait, ...rest } = options;
+    const res = await this.http.request({ method: "GET", path: route("/v1/transforms/{transform_id}", { transform_id: id }), query: { wait: formatWait(wait) }, ...rest });
     return fromWire<Transform>(res.body);
   }
 

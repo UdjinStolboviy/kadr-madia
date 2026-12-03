@@ -158,16 +158,21 @@ bucket and are read **directly from the object store** through presigned URLs
 
 | Endpoint | |
 |---|---|
-| `POST /v1/transforms` | `{url, preset \| mode, kind?, namespace, ttl?, keep?, no_cache?, metadata?}` → `202` (`200` + `cached: true` when a ready, unexpired transform of the same URL and preset version exists) |
-| `GET /v1/transforms/{id}` | status `queued → processing → ready \| failed`, later `expired` |
+| `POST /v1/transforms?wait=20s` | `{url, preset \| mode, kind?, namespace, ttl?, keep?, no_cache?, metadata?}` → `202` (`200` when `wait` returned a finished transform; `200` + `cached: true` when a ready, unexpired transform of the same URL and preset version exists) |
+| `GET /v1/transforms/{id}?wait=` | status `queued → processing → ready \| failed`, later `expired`; `wait` holds the request until it settles |
 | `GET /v1/transforms/{id}/content?ttl=900` | `files[]` with presigned `url` (`ttl` 60–3600 s and never beyond the expiry; `410 transform_expired` afterwards) |
 | `POST /v1/transforms/{id}/keep` | extend to the keep window (7 days) |
 | `DELETE /v1/transforms/{id}` | delete the files now |
 | `GET /v1/transforms?status=&limit=` | newest first |
 
 `ttl` is the number of seconds (60–86400, default 3600) the result stays
-available **after it is ready**. Limits per project: 8 unfinished transforms and
-2 GiB of finished results; both answer `429 transform_limit`. The source is
+available **after it is ready**. `?wait=` accepts a duration (`20s`) or seconds, capped at 30 s; when the transform is still
+running afterwards the answer is `202` and you poll or use the webhook. Limits per project
+(defaults, changeable by an admin in Project → Settings, up to 64 unfinished, 100 GiB and 7
+days): 8 unfinished transforms, 2 GiB of finished results and a 24 h maximum `ttl`; the first
+two answer `429 transform_limit`. Platform links (`platform: true`) share one cache entry per
+site and media id, whatever form the link has (`youtu.be`, `watch?v=`, `shorts/`, tracking
+parameters). The source is
 streamed to a temporary file with the preset's `max_input_bytes` limit (SSRF-safe
 fetch, same as `/v1/imports/url`). Seconds of audio/video and bytes in are metered
 in the usage counters. Webhooks: `transform.ready`, `transform.failed`.

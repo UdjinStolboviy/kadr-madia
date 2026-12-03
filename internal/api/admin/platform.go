@@ -2,6 +2,7 @@ package admin
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/UdjinStolboviy/kadr-madia/internal/api/httpx"
 	"github.com/UdjinStolboviy/kadr-madia/internal/auth"
@@ -149,4 +150,72 @@ func (s *Server) handlePlatformTakedown(w http.ResponseWriter, r *http.Request) 
 	_ = s.audit(r, s.store, "project.platform_imports.takedown", &p.ID, &p.ID,
 		map[string]any{"site": req.Site, "id": req.ID, "assets": assets, "transforms": transforms})
 	httpx.WriteJSON(w, http.StatusOK, map[string]int{"assets_deleted": assets, "transforms_deleted": transforms})
+}
+
+// handleUpdatePlatformBinary installs the latest yt-dlp release (owner only).
+func (s *Server) handleUpdatePlatformBinary(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.loadProject(w, r)
+	if !ok || s.cfg.Pipeline == nil {
+		return
+	}
+	res, err := s.cfg.Pipeline.UpdatePlatformBinary(r.Context())
+	if err != nil {
+		s.pipelineError(w, r, err)
+		return
+	}
+	_ = s.audit(r, s.store, "system.yt_dlp.update", &p.ID, &p.ID, map[string]any{"old": res.Old, "new": res.New, "changed": res.Changed})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"old": res.Old, "new": res.New, "changed": res.Changed})
+}
+
+func (s *Server) handleGetTransformLimits(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.loadProject(w, r)
+	if !ok || s.cfg.Pipeline == nil {
+		return
+	}
+	v, err := s.cfg.Pipeline.TransformLimitsOf(r.Context(), p.ID)
+	if err != nil {
+		s.pipelineError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) handleSetTransformLimits(w http.ResponseWriter, r *http.Request) {
+	var req db.TransformLimits
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		badJSON(w, err)
+		return
+	}
+	p, ok := s.loadProject(w, r)
+	if !ok || s.cfg.Pipeline == nil {
+		return
+	}
+	if err := s.cfg.Pipeline.SetTransformLimits(r.Context(), p.ID, req); err != nil {
+		s.pipelineError(w, r, err)
+		return
+	}
+	_ = s.audit(r, s.store, "project.transform_limits.update", &p.ID, &p.ID, req)
+	s.handleGetTransformLimits(w, r)
+}
+
+func (s *Server) handlePurgeTransforms(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Scope        string `json:"scope"`          // failed | ready | all
+		OlderThanSec int    `json:"older_than_sec"` // keep newer ones
+	}
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		badJSON(w, err)
+		return
+	}
+	p, ok := s.loadProject(w, r)
+	if !ok || s.cfg.Pipeline == nil {
+		return
+	}
+	n, err := s.cfg.Pipeline.PurgeTransforms(r.Context(), p.ID, req.Scope, time.Duration(req.OlderThanSec)*time.Second)
+	if err != nil {
+		s.pipelineError(w, r, err)
+		return
+	}
+	_ = s.audit(r, s.store, "project.transforms.purge", &p.ID, &p.ID, map[string]any{"scope": req.Scope, "older_than_sec": req.OlderThanSec, "deleted": n})
+	httpx.WriteJSON(w, http.StatusOK, map[string]int{"deleted": n})
 }

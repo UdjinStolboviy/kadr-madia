@@ -435,13 +435,23 @@ func (h *handlers) createTransform(w http.ResponseWriter, r *http.Request) {
 	if in.Platform && !requirePlatformScope(w, r) {
 		return
 	}
+	wait, ok := parseWait(w, r)
+	if !ok {
+		return
+	}
 	t, err := h.svc.CreateTransform(r.Context(), projectID(r), in)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
+	if wait > 0 && !t.Cached {
+		if t, err = h.svc.WaitTransform(r.Context(), projectID(r), t.ID, wait); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+	}
 	status := http.StatusAccepted
-	if t.Cached {
+	if t.Cached || t.Status == "ready" || t.Status == "failed" {
 		status = http.StatusOK
 	}
 	httpx.WriteJSON(w, status, t)
@@ -458,7 +468,11 @@ func (h *handlers) listTransforms(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) getTransform(w http.ResponseWriter, r *http.Request) {
-	t, err := h.svc.GetTransform(r.Context(), projectID(r), chi.URLParam(r, "id"))
+	wait, ok := parseWait(w, r)
+	if !ok {
+		return
+	}
+	t, err := h.svc.WaitTransform(r.Context(), projectID(r), chi.URLParam(r, "id"), wait)
 	if err != nil {
 		h.fail(w, r, err)
 		return
